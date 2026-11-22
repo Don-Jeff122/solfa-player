@@ -31,13 +31,23 @@ import {
   exportLibrary,
   importLibrary,
   loadSheets,
+  MAX_SHEETS,
   renameSheet,
   restoreSheet,
   saveSheet,
   uniqueSheetName,
 } from './lib/sheetStore.js'
 import { clearDraft, loadDraft, saveDraft } from './lib/draftStore.js'
+import {
+  normalizePracticeSettings,
+  practiceSettingsFromState,
+} from './lib/practiceSettings.js'
 import { buildTimeline, timelineAt } from './lib/timeline.js'
+import {
+  applyPwaUpdate,
+  installPwaUpdateHandlers,
+  registerPwaUpdates,
+} from './lib/pwaUpdate.js'
 
 const nextFrame =
   typeof requestAnimationFrame === 'function'
@@ -86,11 +96,40 @@ const DEFAULT_TEXT = `Key: C
 Do Do So So Re Re Do- Mi Mi Fa Fa So So Mi-
 La La So So Fa Fa Re- Do Do So So Re Re Do-`
 
-function SolfaChip({ note, current }) {
-  const cls = `chip${current ? ' current' : ''}`
+function wavFilename(key, parts, allSelected, voice) {
+  const slug = allSelected
+    ? 'all'
+    : parts.length
+      ? parts.map((name) => name.toLowerCase().replace(/\s+/g, '-')).join('-')
+      : 'none'
+  return `solfa-${key}-major-${slug}-${voice}.wav`
+}
+
+function saveDropMessage(saved, result, prefix) {
+  if (!result?.dropped) return `${prefix} “${saved.name}”.`
+  const oldest = result.evicted?.[result.evicted.length - 1]?.name
+  return `${prefix} “${saved.name}”. Library is full: removed “${oldest || 'the oldest sheet'}”. Export or delete a sheet to keep more.`
+}
+
+function SolfaChip({ note, current, onClick, innerRef }) {
+  const cls = `chip${current ? ' current' : ''}${onClick ? ' interactive' : ''}`
+  const props = onClick
+    ? {
+        role: 'button',
+        tabIndex: 0,
+        onClick,
+        onKeyDown: (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            onClick()
+          }
+        },
+        title: 'Play from this note',
+      }
+    : {}
   if (note.solfa == null) {
     return (
-      <span className={`${cls} rest`}>
+      <span className={`${cls} rest`} ref={innerRef} {...props}>
         {note.token === '0' ? '0' : 'rest'}
         {note.beats > 1 && <span className="beats">{'-'.repeat(note.beats - 1)}</span>}
       </span>
@@ -100,7 +139,7 @@ function SolfaChip({ note, current }) {
   if (name === 'Sol') name = 'So'
   const marks = "'".repeat(note.up) + ','.repeat(note.down)
   return (
-    <span className={cls}>
+    <span className={cls} ref={innerRef} {...props}>
       {name}
       {marks}
       {note.beats > 1 && <span className="beats">{'-'.repeat(note.beats - 1)}</span>}
@@ -186,6 +225,13 @@ export default function App() {
   const [liveFallback, setLiveFallback] = useState(false)
   const [textFocused, setTextFocused] = useState(false)
   const [mobileDockVisible, setMobileDockVisible] = useState(false)
+  const [countIn, setCountIn] = useState(() => initialDraft?.countIn ?? false)
+  const [autoFollow, setAutoFollow] = useState(() => initialDraft?.autoFollow ?? true)
+  const [countInRemaining, setCountInRemaining] = useState(0)
+  const [loopRange, setLoopRange] = useState(null)
+  const [pendingReplace, setPendingReplace] = useState(null)
+  const [updateReady, setUpdateReady] = useState(false)
+  const [storageInfo, setStorageInfo] = useState(null)
   const ring = sustainSeconds(sustain)
 
   const [synth] = useState(() => new Synth())
@@ -209,9 +255,14 @@ export default function App() {
   const mediaActionsRef = useRef({})
   const draftRef = useRef(null)
   const mobileDockAnchorRef = useRef(null)
+  const chipRefsRef = useRef(new Map())
+  const countInTimerRef = useRef(null)
+  const shortcutActionsRef = useRef({})
+  const busyRef = useRef(false)
   // Read from the synth's done callback, which is set up once per pass.
   const repeatRef = useRef(false)
   const startRef = useRef(null)
+  busyRef.current = isPlaying || rendering
   draftRef.current = {
     text,
     sheetName,
@@ -222,6 +273,8 @@ export default function App() {
     sustain,
     repeat,
     metronome,
+    countIn,
+    autoFollow,
     voiceOctaves,
     partSel,
     activeSheetId: activeSheet?.id ?? null,
@@ -239,6 +292,8 @@ export default function App() {
     sustain,
     repeat,
     metronome,
+    countIn,
+    autoFollow,
     voiceOctaves,
     partSel,
     activeSheet,
@@ -259,6 +314,52 @@ export default function App() {
     }
   }, [])
   useEffect(() => {
+    const removeHandlers = installPwaUpdateHandlers({
+      shouldDefer: () => busyRef.current,
+      onUpdateReady: () => setUpdateReady(true),
+    })
+    const removeRegistration = registerPwaUpdates({
+      onNeedRefresh: () => setUpdateReady(true),
+    })
+    return () => {
+      removeHandlers()
+      removeRegistration()
+    }
+  }, [])
+  useEffect(() => {
+    const storage = typeof navigator === 'undefined' ? null : navigator.storage
+    if (!storage?.persist || !storage?.persisted || !storage?.estimate) return undefined
+    let active = true
+    const readEstimate = async () => {
+      try {
+        const estimate = await storage.estimate()
+        if (active) {
+          setStorageInfo({
+            usage: estimate.usage || 0,
+            quota: estimate.quota || 0,
+            persisted: false,
+          })
+        }
+      } catch {}
+    }
+    const requestPersistence = async () => {
+      await readEstimate()
+      try {
+        const persisted = await storage.persisted()
+        if (persisted) {
+          if (active) setStorageInfo((previous) => ({ ...previous, persisted: true }))
+          return
+        }
+        const granted = await storage.persist()
+        if (active) setStorageInfo((previous) => ({ ...previous, persisted: granted }))
+      } catch {}
+    }
+    void requestPersistence()
+    return () => {
+      active = false
+    }
+  }, [])
+  useEffect(() => {
     repeatRef.current = repeat
   }, [repeat])
   useEffect(() => {
@@ -271,6 +372,7 @@ export default function App() {
   const result = parsed.ok ? parsed.result : null
   const sheetKey = result ? result.key : null
   const meterLabel = result && result.meter ? `${result.meter.num}/${result.meter.den}` : null
+  const countInBeats = result?.meter?.num > 0 ? result.meter.num : 4
 
   // Bar structure per voice, for the repeat/bar glyphs drawn in the preview.
   const partBars = useMemo(() => {
@@ -323,6 +425,18 @@ export default function App() {
     if (text.trim()) return { tone: 'unsaved', label: 'Not saved' }
     return { tone: 'muted', label: 'Nothing to save' }
   })()
+
+  const needsDiscardGuard = saveStatus.tone === 'unsaved' || !!pendingSave
+  const requestReplace = useCallback(
+    (apply) => {
+      if (!needsDiscardGuard) {
+        apply()
+        return
+      }
+      setPendingReplace({ apply })
+    },
+    [needsDiscardGuard]
+  )
 
   const partNames = useMemo(() => (result ? result.parts.map((p) => p.name) : []), [result])
 
@@ -442,6 +556,17 @@ export default function App() {
     setNoteIndexes([])
   }, [cancelUiFrame])
 
+  const cancelCountIn = useCallback(() => {
+    if (countInTimerRef.current) clearInterval(countInTimerRef.current)
+    countInTimerRef.current = null
+    setCountInRemaining(0)
+  }, [])
+
+  useEffect(() => {
+    setLoopRange(null)
+    cancelCountIn()
+  }, [backgroundKey, cancelCountIn])
+
   const queueUi = useCallback(() => {
     if (uiFrameRef.current) return
     uiFrameRef.current = nextFrame(() => {
@@ -462,6 +587,7 @@ export default function App() {
   }, [synth, liveFallback])
 
   const stopPlayback = useCallback(() => {
+    cancelCountIn()
     pendingPlayRef.current = false
     backgroundPlaybackKeyRef.current = null
     if (handleRef.current) {
@@ -494,7 +620,68 @@ export default function App() {
     setLiveFallback(false)
     setPosition(0)
     resetUi()
-  }, [resetUi])
+  }, [cancelCountIn, resetUi])
+
+  const currentSettings = useMemo(
+    () =>
+      practiceSettingsFromState({
+        uiKey,
+        tempo,
+        octave,
+        sound,
+        sustain,
+        repeat,
+        metronome,
+        countIn,
+        autoFollow,
+        voiceOctaves,
+        partSel,
+      }),
+    [
+      uiKey,
+      tempo,
+      octave,
+      sound,
+      sustain,
+      repeat,
+      metronome,
+      countIn,
+      autoFollow,
+      voiceOctaves,
+      partSel,
+    ]
+  )
+
+  const applyWorkspace = useCallback(
+    ({ text: nextText, key: nextKey = null, name: nextName = '', settings = null, active = null, message = null }) => {
+      cancelCountIn()
+      if (isPlaying || isPaused) stopPlayback()
+      const effective = normalizePracticeSettings(settings ?? currentSettings)
+      chipRefsRef.current.clear()
+      setText(nextText)
+      setUiKey(nextKey || effective.uiKey)
+      setTempo(effective.tempo)
+      setOctave(effective.octave)
+      setSound(effective.sound)
+      setSustain(effective.sustain)
+      setRepeat(effective.repeat)
+      setMetronome(effective.metronome)
+      setCountIn(effective.countIn)
+      setAutoFollow(effective.autoFollow)
+      setVoiceOctaves(effective.voiceOctaves)
+      setPartSel(effective.partSel)
+      setLoopRange(null)
+      setSheetName(nextName)
+      setActiveSheet(active)
+      setError(null)
+      setAudioError(null)
+      setPendingSave(null)
+      setShowScanner(false)
+      setShowOmr(false)
+      if (message !== null) setSavedMsg(message)
+    },
+    [cancelCountIn, currentSettings, isPlaying, isPaused, stopPlayback]
+  )
 
   // Keep the dropdowns in sync with the sheet (so the UI reflects parsed data)
   // and stop playback when the underlying sequence changes.
@@ -679,9 +866,10 @@ export default function App() {
       if (bgJobRef.current.id !== id || backgroundKeyRef.current !== backgroundKey) {
         return
       }
-      const url = URL.createObjectURL(audioBufferToWavBlob(buffer))
+      const blob = audioBufferToWavBlob(buffer)
+      const url = URL.createObjectURL(blob)
       const previous = bgCacheRef.current
-      bgCacheRef.current = { key: backgroundKey, url, duration: buffer.duration }
+      bgCacheRef.current = { key: backgroundKey, url, blob, duration: buffer.duration }
       if (previous?.url && previous.url !== url) {
         if (audioRef.current && audioRef.current.src === previous.url) {
           bgRetiredRef.current.push(previous.url)
@@ -709,51 +897,55 @@ export default function App() {
     startLivePlayback()
   }, [resetUi, startLivePlayback])
 
-  const startBackgroundPlayback = useCallback(() => {
-    const audio = audioRef.current
-    const cached = bgCacheRef.current
-    if (!audio || !cached || cached.key !== backgroundKey) return false
-    pendingPlayRef.current = false
-    setAudioError(null)
-    setLiveFallback(false)
-    setAudioSessionType('playback')
-    audio.loop = repeatRef.current
-    if (audio.src !== cached.url) {
-      audio.src = cached.url
-      for (const url of bgRetiredRef.current) URL.revokeObjectURL(url)
-      bgRetiredRef.current = []
-    }
-    try {
-      audio.currentTime = 0
-    } catch {
-      /* metadata not ready yet */
-    }
-    resetUi()
-    setPosition(0)
-    setBgDuration(cached.duration)
-    backgroundPlaybackKeyRef.current = backgroundKey
-    let playing
-    try {
-      playing = audio.play()
-    } catch (err) {
-      failBackgroundPlayback(err)
-      return false
-    }
-    setIsPlaying(true)
-    setIsPaused(false)
-    if (typeof navigator !== 'undefined' && navigator.mediaSession) {
-      try {
-        navigator.mediaSession.playbackState = 'playing'
-      } catch {
-        /* unsupported */
+  const startBackgroundPlayback = useCallback(
+    (startAt = null) => {
+      const audio = audioRef.current
+      const cached = bgCacheRef.current
+      if (!audio || !cached || cached.key !== backgroundKey) return false
+      const start = startAt ?? loopRange?.start ?? 0
+      pendingPlayRef.current = false
+      setAudioError(null)
+      setLiveFallback(false)
+      setAudioSessionType('playback')
+      audio.loop = repeatRef.current && !loopRange
+      if (audio.src !== cached.url) {
+        audio.src = cached.url
+        for (const url of bgRetiredRef.current) URL.revokeObjectURL(url)
+        bgRetiredRef.current = []
       }
-    }
-    updateMediaPosition(0)
-    if (playing && typeof playing.catch === 'function') {
-      playing.catch(failBackgroundPlayback)
-    }
-    return true
-  }, [backgroundKey, resetUi, updateMediaPosition, failBackgroundPlayback])
+      try {
+        audio.currentTime = start
+      } catch {
+        /* metadata not ready yet */
+      }
+      resetUi()
+      setPosition(start)
+      setBgDuration(cached.duration)
+      backgroundPlaybackKeyRef.current = backgroundKey
+      let playing
+      try {
+        playing = audio.play()
+      } catch (err) {
+        failBackgroundPlayback(err)
+        return false
+      }
+      setIsPlaying(true)
+      setIsPaused(false)
+      if (typeof navigator !== 'undefined' && navigator.mediaSession) {
+        try {
+          navigator.mediaSession.playbackState = 'playing'
+        } catch {
+          /* unsupported */
+        }
+      }
+      updateMediaPosition(start)
+      if (playing && typeof playing.catch === 'function') {
+        playing.catch(failBackgroundPlayback)
+      }
+      return true
+    },
+    [backgroundKey, loopRange, resetUi, updateMediaPosition, failBackgroundPlayback]
+  )
 
   const resumeBackground = useCallback(() => {
     const audio = audioRef.current
@@ -763,17 +955,17 @@ export default function App() {
     setAudioError(null)
     setLiveFallback(false)
     setAudioSessionType('playback')
-    audio.loop = repeatRef.current
+    audio.loop = repeatRef.current && !loopRange
     if (audio.src !== cached.url) {
       audio.src = cached.url
-      setPosition(0)
+      setPosition(loopRange?.start ?? 0)
     } else if (audio.ended || audio.currentTime >= cached.duration - 0.01) {
       try {
-        audio.currentTime = 0
+        audio.currentTime = loopRange?.start ?? 0
       } catch {
         /* metadata not ready yet */
       }
-      setPosition(0)
+      setPosition(loopRange?.start ?? 0)
     }
     backgroundPlaybackKeyRef.current = backgroundKey
     let playing
@@ -797,7 +989,7 @@ export default function App() {
       playing.catch(failBackgroundPlayback)
     }
     return true
-  }, [backgroundKey, updateMediaPosition, failBackgroundPlayback])
+  }, [backgroundKey, loopRange, updateMediaPosition, failBackgroundPlayback])
 
   const pauseBackground = useCallback(() => {
     const audio = audioRef.current
@@ -819,7 +1011,9 @@ export default function App() {
       const audio = audioRef.current
       const total = bgCacheRef.current?.duration
       if (!audio || !Number.isFinite(total) || total <= 0) return
-      const at = Math.min(Math.max(Number(target) || 0, 0), Math.max(total - 0.01, 0))
+      const low = loopRange?.start ?? 0
+      const high = Math.min(loopRange?.end ?? total - 0.01, total - 0.01)
+      const at = Math.min(Math.max(Number(target) || 0, low), Math.max(high, low))
       try {
         audio.currentTime = at
       } catch {
@@ -829,7 +1023,39 @@ export default function App() {
       updateMediaPosition(at)
       if (isPlaying || isPaused) syncTimelineUi(at)
     },
-    [isPlaying, isPaused, syncTimelineUi, updateMediaPosition]
+    [isPlaying, isPaused, loopRange, syncTimelineUi, updateMediaPosition]
+  )
+
+  const setLoopStartAtPlayhead = useCallback(() => {
+    const total = bgCacheRef.current?.duration || bgDuration
+    if (!total) return
+    const start = Math.min(Math.max(position, 0), Math.max(total - 0.1, 0))
+    setLoopRange((previous) => ({
+      start,
+      end: previous && previous.end > start + 0.1 ? previous.end : Math.min(total - 0.01, start + 0.5),
+    }))
+  }, [bgDuration, position])
+
+  const setLoopEndAtPlayhead = useCallback(() => {
+    const total = bgCacheRef.current?.duration || bgDuration
+    if (!total) return
+    const end = Math.min(Math.max(position, 0), Math.max(total - 0.01, 0))
+    setLoopRange((previous) => ({
+      start: previous ? Math.min(previous.start, Math.max(0, end - 0.1)) : 0,
+      end: Math.max(end, 0.1),
+    }))
+  }, [bgDuration, position])
+
+  const clearLoop = useCallback(() => setLoopRange(null), [])
+
+  const handleSeekNote = useCallback(
+    (seqIndex, noteIndex) => {
+      if (liveFallback) return
+      const start = timeline[seqIndex]?.notes[noteIndex]?.start
+      if (start == null) return
+      seekBackground(start)
+    },
+    [liveFallback, seekBackground, timeline]
   )
 
   const handleAudioPlay = useCallback(() => {
@@ -861,6 +1087,17 @@ export default function App() {
   }, [])
 
   const handleAudioEnded = useCallback(() => {
+    const audio = audioRef.current
+    if (loopRange && audio && backgroundPlaybackKeyRef.current) {
+      try {
+        audio.currentTime = loopRange.start
+        audio.play()
+        setPosition(loopRange.start)
+        updateMediaPosition(loopRange.start)
+        resetUi()
+        return
+      } catch {}
+    }
     backgroundPlaybackKeyRef.current = null
     setIsPlaying(false)
     setIsPaused(false)
@@ -875,14 +1112,30 @@ export default function App() {
       }
     }
     resetUi()
-  }, [resetUi])
+  }, [loopRange, resetUi, updateMediaPosition])
 
   const handleAudioTimeUpdate = useCallback(() => {
     const audio = audioRef.current
     if (!audio) return
+    if (
+      loopRange &&
+      backgroundPlaybackKeyRef.current &&
+      audio.currentTime >= loopRange.end &&
+      !audio.paused
+    ) {
+      try {
+        audio.currentTime = loopRange.start
+      } catch {
+        return
+      }
+      setPosition(loopRange.start)
+      updateMediaPosition(loopRange.start)
+      resetUi()
+      return
+    }
     setPosition(audio.currentTime)
     updateMediaPosition(audio.currentTime)
-  }, [updateMediaPosition])
+  }, [loopRange, resetUi, updateMediaPosition])
 
   const handleAudioError = useCallback(() => {
     backgroundPlaybackKeyRef.current = null
@@ -905,6 +1158,39 @@ export default function App() {
   // once per pass, so it reads these refs to see the current settings.
   startRef.current = startPlayback
 
+  const startWithCountIn = useCallback(async () => {
+    if (countInTimerRef.current) return
+    if (bgCacheRef.current?.key !== backgroundKey) {
+      pendingPlayRef.current = true
+      await prepareBackground()
+      if (bgCacheRef.current?.key !== backgroundKey) return
+    }
+    pendingPlayRef.current = false
+    let remaining = countInBeats
+    setCountInRemaining(remaining)
+    try {
+      synth.playClick()
+    } catch {}
+    const beatMs = Math.max(120, (60 / tempo) * 1000)
+    countInTimerRef.current = setInterval(() => {
+      remaining -= 1
+      setCountInRemaining(remaining)
+      if (remaining <= 0) {
+        clearInterval(countInTimerRef.current)
+        countInTimerRef.current = null
+        startBackgroundPlayback()
+        return
+      }
+      try {
+        synth.playClick()
+      } catch {}
+    }, beatMs)
+  }, [backgroundKey, countInBeats, prepareBackground, startBackgroundPlayback, synth, tempo])
+
+  useEffect(() => {
+    if (bgStatus === 'error') cancelCountIn()
+  }, [bgStatus, cancelCountIn])
+
   const handlePlay = () => {
     if (isPaused && bgStatus !== 'error' && bgCacheRef.current?.key === backgroundKey) {
       resumeBackground()
@@ -913,6 +1199,10 @@ export default function App() {
     stopPlayback()
     if (bgStatus === 'error') {
       startLivePlayback()
+      return
+    }
+    if (countIn && canPlay) {
+      void startWithCountIn()
       return
     }
     if (bgCacheRef.current?.key === backgroundKey) {
@@ -933,8 +1223,8 @@ export default function App() {
 
   useEffect(() => {
     const audio = audioRef.current
-    if (audio) audio.loop = repeat
-  }, [repeat])
+    if (audio) audio.loop = repeat && !loopRange
+  }, [loopRange, repeat])
 
   // Prepare ahead of time, but never while the editor is focused or a track is
   // already playing: typing should not start a series of expensive renders.
@@ -1002,6 +1292,14 @@ export default function App() {
   }, [isPlaying, liveFallback, syncTimelineUi])
 
   useEffect(() => {
+    if (!autoFollow || !isPlaying || liveFallback) return
+    const seqIndex = noteIndexes.findIndex((index) => index >= 0)
+    if (seqIndex < 0) return
+    const chip = chipRefsRef.current.get(`${seqIndex}:${noteIndexes[seqIndex]}`)
+    chip?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
+  }, [autoFollow, isPlaying, liveFallback, noteIndexes])
+
+  useEffect(() => {
     if (typeof navigator === 'undefined' || !navigator.mediaSession) return
     if (typeof MediaMetadata === 'undefined') return
     try {
@@ -1055,20 +1353,19 @@ export default function App() {
     if (!sequences || !sequences.length || rendering) return
     setRendering(true)
     setError(null)
-    const saveBuffer = (buffer, recordedVoice) => {
-      const blob = audioBufferToWavBlob(buffer)
+    const saveBlob = (blob, recordedVoice) => {
       const url = URL.createObjectURL(blob)
       if (wavUrlRef.current) URL.revokeObjectURL(wavUrlRef.current)
       wavUrlRef.current = url
       setWavUrl(url)
-      const slug = allSelected
-        ? 'all'
-        : activeParts.length
-          ? activeParts.map((n) => n.toLowerCase().replace(/\s+/g, '-')).join('-')
-          : 'none'
-      setWavName(`solfa-${key}-major-${slug}-${recordedVoice}.wav`)
+      setWavName(wavFilename(key, activeParts, allSelected, recordedVoice))
     }
     try {
+      const cached = bgCacheRef.current
+      if (cached?.key === backgroundKey && cached.blob) {
+        saveBlob(cached.blob, sound)
+        return
+      }
       // Instruments that ring on (bell, music box, hymn organ) plus the chosen
       // ring-out need a long tail or the export is clipped mid-decay.
       const tail = Math.max(1.4, getVoice(sound).release + ring + 0.3)
@@ -1083,7 +1380,7 @@ export default function App() {
         sustain: ring,
         metronome,
       })
-      saveBuffer(buffer, sound)
+      saveBlob(audioBufferToWavBlob(buffer), sound)
     } catch (err) {
       console.error('Record failed:', err)
       setError('Could not render audio. Please try again.')
@@ -1106,14 +1403,15 @@ export default function App() {
   }
 
   const commitSheetSave = (name, { copy = false, replace = false } = {}) => {
-    const { sheets: next, saved, error: saveError } = saveSheet({ name, text })
+    const result = saveSheet({ name, text, settings: currentSettings })
+    const { sheets: next, saved, error: saveError } = result
     if (saveError) {
       setSavedMsg(
         saveError === 'storage'
           ? 'Could not save. This browser is blocking storage.'
           : 'Add some notes before saving.'
       )
-      return
+      return false
     }
     setSheets(next)
     setSheetName(saved.name)
@@ -1122,17 +1420,18 @@ export default function App() {
       name: saved.name,
       text: saved.text,
       savedAt: saved.savedAt,
+      settings: saved.settings,
     })
     setPendingSave(null)
-    setSavedMsg(
-      copy
-        ? `Saved copy “${saved.name}”.`
-        : replace
-          ? `Replaced “${saved.name}”.`
-          : activeSheet?.id === saved.id
-            ? `Updated “${saved.name}”.`
-            : `Saved “${saved.name}”.`
-    )
+    const prefix = copy
+      ? 'Saved copy'
+      : replace
+        ? 'Replaced'
+        : activeSheet?.id === saved.id
+          ? 'Updated'
+          : 'Saved'
+    setSavedMsg(saveDropMessage(saved, result, prefix))
+    return true
   }
 
   // Saving without a name falls back to a description of the sheet, so the
@@ -1163,29 +1462,58 @@ export default function App() {
     commitSheetSave(pendingSave.name, { replace: true })
   }
 
+  const finishPendingReplace = () => {
+    const apply = pendingReplace?.apply
+    setPendingReplace(null)
+    apply?.()
+  }
+
+  const saveCurrentAndContinue = () => {
+    if (!pendingReplace) return
+    if (!text.trim()) {
+      finishPendingReplace()
+      return
+    }
+    const name =
+      activeSheet && !nameChanged && !willReplace
+        ? activeSheet.name
+        : uniqueSheetName(effectiveName, sheets)
+    const result = saveSheet({ name, text, settings: currentSettings })
+    if (result.error) {
+      setSavedMsg(
+        result.error === 'storage'
+          ? 'Could not save this draft. This browser is blocking storage.'
+          : 'Add some notes before saving.'
+      )
+      return
+    }
+    setSheets(result.sheets)
+    finishPendingReplace()
+  }
+
   const handleLoadSheet = (sheet) => {
-    setText(sheet.text)
-    setPartSel(null)
-    setError(null)
-    setAudioError(null)
-    setVoiceOctaves({})
-    setSheetName(sheet.name)
-    setShowScanner(false)
-    setPendingSave(null)
-    setActiveSheet({
-      id: sheet.id,
-      name: sheet.name,
-      text: sheet.text,
-      savedAt: sheet.savedAt,
-    })
-    setSavedMsg(`Loaded “${sheet.name}”.`)
-    nextFrame(() => {
-      const editor = textareaRef.current
-      if (!editor || typeof window === 'undefined') return
-      const rect = editor.getBoundingClientRect()
-      if (rect.top < 0 || rect.bottom > window.innerHeight) {
-        editor.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      }
+    requestReplace(() => {
+      applyWorkspace({
+        text: sheet.text,
+        settings: sheet.settings,
+        name: sheet.name,
+        active: {
+          id: sheet.id,
+          name: sheet.name,
+          text: sheet.text,
+          savedAt: sheet.savedAt,
+          settings: sheet.settings,
+        },
+        message: `Loaded “${sheet.name}”.`,
+      })
+      nextFrame(() => {
+        const editor = textareaRef.current
+        if (!editor || typeof window === 'undefined') return
+        const rect = editor.getBoundingClientRect()
+        if (rect.top < 0 || rect.bottom > window.innerHeight) {
+          editor.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        }
+      })
     })
   }
 
@@ -1269,7 +1597,7 @@ export default function App() {
     }
     setSheets(result.sheets)
     setUndoDelete(null)
-    return { ok: true, name: result.sheet.name }
+    return { ok: true, name: result.sheet.name, dropped: result.dropped || 0 }
   }
 
   const handleExportSheets = () => {
@@ -1312,6 +1640,102 @@ export default function App() {
     }
   }
 
+  const applyOmrSheet = (sheet, { save = false } = {}) => {
+    requestReplace(() => {
+      const settings = currentSettings
+      if (save) {
+        const name = uniqueSheetName(sheet.name || sheetHint, sheets)
+        const result = saveSheet({ name, text: sheet.text, settings })
+        if (result.error) {
+          setSavedMsg('Could not save the converted sheet. This browser is blocking storage.')
+          setShowOmr(false)
+          return
+        }
+        setSheets(result.sheets)
+        applyWorkspace({
+          text: sheet.text,
+          key: sheet.key,
+          name: result.saved.name,
+          settings,
+          active: {
+            id: result.saved.id,
+            name: result.saved.name,
+            text: result.saved.text,
+            savedAt: result.saved.savedAt,
+            settings: result.saved.settings,
+          },
+          message: saveDropMessage(result.saved, result, 'Saved and opened'),
+        })
+        return
+      }
+      applyWorkspace({
+        text: sheet.text,
+        key: sheet.key,
+        name: sheet.name || sheetHint,
+        settings,
+        active: null,
+        message: `Opened “${sheet.name || sheetHint}” in the player.`,
+      })
+    })
+  }
+
+  shortcutActionsRef.current = {
+    playPause: () => {
+      if (isPlaying && !isPaused) pauseBackground()
+      else handlePlay()
+    },
+    stop: stopPlayback,
+    seekBy: (delta) => seekBackground((audioRef.current?.currentTime || 0) + delta),
+    toggleRepeat: () => setRepeat((value) => !value),
+    toggleMetronome: () => {
+      if (meterLabel) setMetronome((value) => !value)
+    },
+    setLoopStart: setLoopStartAtPlayhead,
+    setLoopEnd: setLoopEndAtPlayhead,
+    clearLoop,
+    canPlay,
+  }
+
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      const target = event.target
+      if (
+        target &&
+        (target.isContentEditable ||
+          ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target.tagName))
+      ) {
+        return
+      }
+      if (showScanner || showOmr || pendingReplace || updateReady) return
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      const actions = shortcutActionsRef.current
+      if (event.code === 'Space') {
+        event.preventDefault()
+        actions.playPause?.()
+      } else if (event.code === 'KeyR') {
+        actions.toggleRepeat?.()
+      } else if (event.code === 'KeyM') {
+        actions.toggleMetronome?.()
+      } else if (event.code === 'KeyA') {
+        actions.setLoopStart?.()
+      } else if (event.code === 'KeyB') {
+        actions.setLoopEnd?.()
+      } else if (event.code === 'KeyX') {
+        actions.clearLoop?.()
+      } else if (event.code === 'ArrowLeft' && !event.metaKey && !event.ctrlKey) {
+        if (!actions.canPlay) return
+        event.preventDefault()
+        actions.seekBy?.(-5)
+      } else if (event.code === 'ArrowRight' && !event.metaKey && !event.ctrlKey) {
+        if (!actions.canPlay) return
+        event.preventDefault()
+        actions.seekBy?.(5)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [showScanner, showOmr, pendingReplace, updateReady])
+
   const partLabel = allSelected
       ? 'All parts'
       : activeParts.length === 1
@@ -1320,6 +1744,33 @@ export default function App() {
 
   return (
     <div className={`app${mobileDockVisible ? ' has-mobile-dock' : ''}`}>
+      {updateReady && (
+        <div className="update-banner" role="status">
+          <span>A new version is ready. Reload when you are finished playing.</span>
+          <button
+            type="button"
+            className="btn btn-small btn-primary"
+            onClick={() => {
+              busyRef.current = false
+              applyPwaUpdate()
+            }}
+          >
+            Reload now
+          </button>
+          <button
+            type="button"
+            className="btn btn-small"
+            onClick={() => setUpdateReady(false)}
+          >
+            Later
+          </button>
+        </div>
+      )}
+      {countInRemaining > 0 && (
+        <div className="count-in-badge" role="status" aria-live="assertive">
+          Count in {countInRemaining}
+        </div>
+      )}
       <header className="app-header">
         <div className="logo" aria-hidden="true">
           <span />
@@ -1367,17 +1818,18 @@ export default function App() {
               <button
                 type="button"
                 className="btn btn-small"
-                onClick={() => {
-                  clearDraft()
-                  setText(DEFAULT_TEXT)
-                  setError(null)
-                  setSavedMsg(null)
-                  setSheetName('')
-                  setActiveSheet(null)
-                  setPendingSave(null)
-                  setPartSel(null)
-                  setVoiceOctaves({})
-                }}
+                onClick={() =>
+                  requestReplace(() => {
+                    clearDraft()
+                    applyWorkspace({
+                      text: DEFAULT_TEXT,
+                      name: '',
+                      settings: currentSettings,
+                      active: null,
+                      message: '',
+                    })
+                  })
+                }
               >
                 Reset example
               </button>
@@ -1387,14 +1839,16 @@ export default function App() {
             <SheetScanner
               onClose={() => setShowScanner(false)}
               onApply={(scanned, scannedKey) => {
-                setText(scanned)
-                if (scannedKey) setUiKey(scannedKey)
-                setError(null)
-                setSavedMsg(null)
-                setSheetName('')
-                setActiveSheet(null)
-                setPendingSave(null)
-                setShowScanner(false)
+                requestReplace(() => {
+                  applyWorkspace({
+                    text: scanned,
+                    key: scannedKey || null,
+                    name: '',
+                    settings: currentSettings,
+                    active: null,
+                    message: '',
+                  })
+                })
               }}
             />
           )}
@@ -1448,6 +1902,8 @@ export default function App() {
           />
           <SavedSheets
             sheets={sheets}
+            maxSheets={MAX_SHEETS}
+            storageInfo={storageInfo}
             activeId={activeId}
             undo={undoDelete}
             onLoad={handleLoadSheet}
@@ -1480,6 +1936,12 @@ export default function App() {
                               <SolfaChip
                                 note={n}
                                 current={isPlaying && i === noteIndexes[seqIndex]}
+                                onClick={() => handleSeekNote(seqIndex, i)}
+                                innerRef={(element) => {
+                                  const chipKey = `${seqIndex}:${i}`
+                                  if (element) chipRefsRef.current.set(chipKey, element)
+                                  else chipRefsRef.current.delete(chipKey)
+                                }}
                               />
                             </span>
                           )
@@ -1580,6 +2042,14 @@ export default function App() {
                 ticks each bar&apos;s downbeat while playing and while recording.
               </li>
               <li>
+                <b>Practice</b>: click a note chip to play from there. <code>Count-in</code> gives
+                one bar of clicks before playback, and <code>Follow notes</code> keeps the current
+                note in view. Set <code>A</code> and <code>B</code> at the playhead to loop a
+                section; keyboard <code>Space</code> plays or pauses, <code>R</code> repeats,{' '}
+                <code>M</code> toggles the metronome, <code>A</code>/<code>B</code> set the loop,
+                <code>X</code> clears it, and the arrow keys seek five seconds.
+              </li>
+              <li>
                 <b>Parts</b>: put <code>Bass</code>, <code>Tenor</code>, <code>Alto</code>,{' '}
                 <code>Soprano</code> (or <code>[Any Name]</code>) on its own line, then its
                 notes. Repeat a name to continue that voice on a new line.
@@ -1632,6 +2102,14 @@ export default function App() {
             progress={position}
             duration={bgDuration}
             onSeek={seekBackground}
+            autoFollow={autoFollow}
+            onAutoFollow={setAutoFollow}
+            countIn={countIn}
+            onCountIn={setCountIn}
+            loopRange={loopRange}
+            onSetLoopStart={setLoopStartAtPlayhead}
+            onSetLoopEnd={setLoopEndAtPlayhead}
+            onClearLoop={clearLoop}
             tempo={tempo}
             onTempo={setTempo}
             sheetKey={key}
@@ -1724,7 +2202,13 @@ export default function App() {
           </p>
         </section>
       </div>
-      {showOmr && omrEnabled && <OmrConverter onClose={() => setShowOmr(false)} />}
+      {showOmr && omrEnabled && (
+        <OmrConverter
+          onClose={() => setShowOmr(false)}
+          onOpen={(sheet) => applyOmrSheet(sheet)}
+          onSave={(sheet) => applyOmrSheet(sheet, { save: true })}
+        />
+      )}
       <MobileTransport
         visible={mobileDockVisible}
         title={effectiveName}
@@ -1737,11 +2221,24 @@ export default function App() {
         progress={position}
         duration={bgDuration}
         tempo={tempo}
+        repeat={repeat}
+        metronome={metronome}
+        meter={meterLabel}
+        countIn={countIn}
+        autoFollow={autoFollow}
+        loopRange={loopRange}
         onPlay={handlePlay}
         onPause={pauseBackground}
         onStop={stopPlayback}
         onSeek={seekBackground}
         onTempo={setTempo}
+        onRepeat={setRepeat}
+        onMetronome={setMetronome}
+        onCountIn={setCountIn}
+        onAutoFollow={setAutoFollow}
+        onSetLoopStart={setLoopStartAtPlayhead}
+        onSetLoopEnd={setLoopEndAtPlayhead}
+        onClearLoop={clearLoop}
       />
       <audio
         ref={audioRef}
@@ -1754,6 +2251,28 @@ export default function App() {
         onTimeUpdate={handleAudioTimeUpdate}
         onError={handleAudioError}
       />
+      {pendingReplace && (
+        <div className="replace-overlay">
+          <section className="replace-modal" role="dialog" aria-modal="true" aria-labelledby="replace-title">
+            <h2 id="replace-title">Save your changes first?</h2>
+            <p>
+              This sheet has unsaved changes. Loading another sheet will replace what you see in
+              the editor.
+            </p>
+            <div className="replace-actions">
+              <button type="button" className="btn btn-primary" onClick={saveCurrentAndContinue}>
+                Save current &amp; continue
+              </button>
+              <button type="button" className="btn btn-danger" onClick={finishPendingReplace}>
+                Discard &amp; continue
+              </button>
+              <button type="button" className="btn" onClick={() => setPendingReplace(null)}>
+                Cancel
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   )
 }

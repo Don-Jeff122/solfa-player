@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { parseMusicXml } from '../lib/music/musicXml.js'
+import { createMusicXmlPage } from '../lib/scan/staffConversion.js'
 import {
   MAX_OMR_PDF_BYTES,
   fetchOmrMusicXml,
@@ -102,6 +104,23 @@ function satbLabel(summary) {
   return 'Not a 4-part score'
 }
 
+function sheetFromMusicXml(xml, name) {
+  try {
+    const score = parseMusicXml(xml)
+    const result = createMusicXmlPage(1, score, { name })
+    if (!result.ok) return { error: result.error || 'The MusicXML could not be converted.' }
+    const { page } = result
+    return {
+      text: page.sheetText,
+      key: page.key,
+      name: page.title || name || 'Converted score',
+      warnings: page.warnings || [],
+    }
+  } catch (reason) {
+    return { error: reason?.message || 'The MusicXML could not be converted.' }
+  }
+}
+
 function stageState(stageId, { job, converting }) {
   const current = job?.stage || (converting ? 'uploading' : null)
   if (!current) return 'pending'
@@ -125,7 +144,7 @@ function stageState(stageId, { job, converting }) {
   return 'pending'
 }
 
-export default function OmrConverter({ onClose }) {
+export default function OmrConverter({ onClose, onOpen, onSave }) {
   const [file, setFile] = useState(null)
   const [fileInfo, setFileInfo] = useState(null)
   const [fileBusy, setFileBusy] = useState(false)
@@ -328,6 +347,10 @@ export default function OmrConverter({ onClose }) {
   const failureErrors = error?.validation?.errors || []
   const summary = job?.summary
   const warnings = summary ? job?.warnings || [] : []
+  const playable = useMemo(() => {
+    if (!xml) return null
+    return sheetFromMusicXml(xml, (file?.name || '').replace(/\.pdf$/i, ''))
+  }, [file?.name, xml])
 
   return (
     <div className="omr-overlay">
@@ -517,9 +540,28 @@ export default function OmrConverter({ onClose }) {
                 <p className="omr-detail">No structural warnings were found.</p>
               )}
 
+              {playable?.error && (
+                <p className="omr-convert-error" role="alert">
+                  Could not make this MusicXML playable: {playable.error}
+                </p>
+              )}
               <div className="omr-actions">
+                {playable?.text && onOpen && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => onOpen(playable)}
+                  >
+                    Open in player
+                  </button>
+                )}
+                {playable?.text && onSave && (
+                  <button type="button" className="btn" onClick={() => onSave(playable)}>
+                    Save &amp; open
+                  </button>
+                )}
                 <a
-                  className="btn btn-primary"
+                  className={`btn${playable?.text ? '' : ' btn-primary'}`}
                   href={musicXmlDownloadUrl(job.id)}
                   download
                 >

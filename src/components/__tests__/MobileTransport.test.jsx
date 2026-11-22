@@ -89,4 +89,24 @@ describe('MobileTransport', () => {
 
     expect(html).not.toContain('Playback position')
   })
+
+  it('offers mobile practice controls', () => {
+    const html = renderTransport({
+      meter: '4/4',
+      repeat: true,
+      metronome: true,
+      countIn: true,
+      autoFollow: true,
+      loopRange: { start: 1, end: 2 },
+    })
+
+    expect(html).toContain('aria-label="Practice controls"')
+    expect(html).toContain('Repeat')
+    expect(html).toContain('Metronome')
+    expect(html).toContain('Count-in')
+    expect(html).toContain('Follow')
+    expect(html).toContain('aria-label="Set loop A"')
+    expect(html).toContain('aria-label="Set loop B"')
+    expect(html).toContain('Clear loop')
+  })
 })

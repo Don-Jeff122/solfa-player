@@ -1,4 +1,5 @@
 import { parseSolfa } from './parseSolfa.js'
+import { normalizePracticeSettings } from './practiceSettings.js'
 
 const STORAGE_KEY = 'solfa-piano.saved-sheets.v1'
 
@@ -53,6 +54,7 @@ export function loadSheets(store = defaultStorage()) {
         name: s.name,
         text: s.text,
         savedAt: typeof s.savedAt === 'number' ? s.savedAt : 0,
+        ...storedSettings(s.settings),
       }))
   } catch {
     return []
@@ -61,6 +63,11 @@ export function loadSheets(store = defaultStorage()) {
 
 function write(sheets, store) {
   store.setItem(STORAGE_KEY, JSON.stringify(sheets))
+}
+
+function storedSettings(settings) {
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return {}
+  return { settings: normalizePracticeSettings(settings) }
 }
 
 /** A free name for a copy, matching saved names case-insensitively. */
@@ -88,6 +95,7 @@ export function restoreSheet(sheet, index, store = defaultStorage()) {
     name: sheet.name,
     text: sheet.text,
     savedAt: typeof sheet.savedAt === 'number' ? sheet.savedAt : Date.now(),
+    ...storedSettings(sheet.settings),
   }
   const next = [...sheets]
   const at = Number.isInteger(index)
@@ -108,7 +116,7 @@ export function restoreSheet(sheet, index, store = defaultStorage()) {
  * replaces it, so pressing Save twice updates one entry instead of piling up
  * copies.
  */
-export function saveSheet({ name, text }, store = defaultStorage()) {
+export function saveSheet({ name, text, settings }, store = defaultStorage()) {
   const trimmed = String(name ?? '').trim()
   const body = String(text ?? '')
   if (!trimmed || !body.trim()) return { sheets: loadSheets(store), error: 'empty' }
@@ -120,13 +128,15 @@ export function saveSheet({ name, text }, store = defaultStorage()) {
     name: trimmed,
     text: body,
     savedAt: Date.now(),
+    ...storedSettings(settings ?? sheets[at]?.settings),
   }
   const next = at >= 0 ? [entry, ...sheets.filter((_, i) => i !== at)] : [entry, ...sheets]
+  const evicted = next.slice(MAX_SHEETS)
   const kept = next.slice(0, MAX_SHEETS)
 
   try {
     write(kept, store)
-    return { sheets: kept, saved: entry }
+    return { sheets: kept, saved: entry, evicted, dropped: evicted.length, max: MAX_SHEETS }
   } catch {
     return { sheets, error: 'storage' }
   }
@@ -179,11 +189,13 @@ export function duplicateSheet(id, store = defaultStorage()) {
     name: uniqueSheetName(base, sheets),
     text: original.text,
     savedAt: Date.now(),
+    ...storedSettings(original.settings),
   }
+  const evicted = [entry, ...sheets].slice(MAX_SHEETS)
   const next = [entry, ...sheets].slice(0, MAX_SHEETS)
   try {
     write(next, store)
-    return { sheets: next, sheet: entry }
+    return { sheets: next, sheet: entry, evicted, dropped: evicted.length, max: MAX_SHEETS }
   } catch {
     return { sheets, error: 'storage' }
   }
@@ -196,10 +208,11 @@ export function exportLibrary(sheets) {
       app: 'solfa-piano',
       version: 1,
       exportedAt: new Date().toISOString(),
-      sheets: sheets.map(({ name, text, savedAt }) => ({
+      sheets: sheets.map(({ name, text, savedAt, settings }) => ({
         name,
         text,
         savedAt: Number.isFinite(savedAt) ? savedAt : 0,
+        ...storedSettings(settings),
       })),
     },
     null,
@@ -229,6 +242,7 @@ function libraryEntries(raw) {
       name: entry.name.trim(),
       text: entry.text,
       savedAt: Number.isFinite(entry.savedAt) ? entry.savedAt : 0,
+      ...storedSettings(entry.settings),
     }))
   return valid.length ? { entries: valid } : { error: 'empty' }
 }
@@ -258,7 +272,13 @@ export function importLibrary(raw, store = defaultStorage()) {
       if (nextName !== entry.name) renamed += 1
       entry.name = nextName
     }
-    const next = { id: newId(), name: entry.name, text: entry.text, savedAt: entry.savedAt }
+    const next = {
+      id: newId(),
+      name: entry.name,
+      text: entry.text,
+      savedAt: entry.savedAt,
+      ...storedSettings(entry.settings),
+    }
     importedIds.add(next.id)
     working.push(next)
   }

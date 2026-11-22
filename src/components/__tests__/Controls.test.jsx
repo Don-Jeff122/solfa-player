@@ -79,4 +79,22 @@ describe('Playback controls', () => {
     expect(button).toContain('Resume')
     expect(button).not.toContain('Preparing…')
   })
+
+  it('shows practice controls for count-in, follow and A–B loops', () => {
+    const html = renderControls({
+      duration: 30,
+      meter: '4/4',
+      countIn: true,
+      autoFollow: true,
+      loopRange: { start: 2, end: 8 },
+    })
+
+    expect(html).toContain('Set A')
+    expect(html).toContain('Set B')
+    expect(html).toContain('Clear loop')
+    expect(html).toContain('Loop 0:02–0:08')
+    expect(html).toContain('Count-in')
+    expect(html).toContain('Follow notes')
+    expect(html.match(/aria-pressed="true"/g)).toHaveLength(2)
+  })
 })

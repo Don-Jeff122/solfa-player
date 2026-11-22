@@ -39,6 +39,39 @@ export function requestReload({
   return true
 }
 
+let pwaUpdate = null
+
+export function registerPwaUpdates({
+  onNeedRefresh,
+  loadRegister = () => import('virtual:pwa-register'),
+} = {}) {
+  let disposed = false
+
+  Promise.resolve()
+    .then(loadRegister)
+    .then(({ registerSW }) => {
+      if (disposed || typeof registerSW !== 'function') return
+      pwaUpdate = registerSW({
+        immediate: true,
+        onNeedRefresh: () => onNeedRefresh?.(),
+      })
+    })
+    .catch(() => {})
+
+  return () => {
+    disposed = true
+    pwaUpdate = null
+  }
+}
+
+export function applyPwaUpdate() {
+  if (typeof pwaUpdate === 'function') {
+    pwaUpdate(true)
+    return true
+  }
+  return requestReload()
+}
+
 export function installPwaUpdateHandlers({
   windowObject = typeof window !== 'undefined' ? window : null,
   navigatorObject = typeof navigator !== 'undefined' ? navigator : null,
@@ -46,6 +79,8 @@ export function installPwaUpdateHandlers({
     (typeof window !== 'undefined' ? window.sessionStorage : null),
   reload = () => windowObject?.location?.reload?.(),
   now = Date.now,
+  shouldDefer = () => false,
+  onUpdateReady,
 } = {}) {
   if (!windowObject?.addEventListener) return () => {}
 
@@ -75,7 +110,8 @@ export function installPwaUpdateHandlers({
       hadController = true
       return
     }
-    reloadForUpdate()
+    onUpdateReady?.()
+    if (!shouldDefer()) reloadForUpdate()
   }
 
   windowObject.addEventListener('vite:preloadError', onPreloadError)

@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  applyPwaUpdate,
   PWA_RELOAD_KEY,
   installPwaUpdateHandlers,
   isChunkLoadError,
+  registerPwaUpdates,
   requestReload,
 } from '../pwaUpdate.js'
 
@@ -110,6 +112,50 @@ describe('PWA update recovery', () => {
 
     navigatorObject.serviceWorker.dispatchEvent(new Event('controllerchange'))
     expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports an update without reloading while playback is busy', () => {
+    const windowObject = createWindow()
+    const navigatorObject = createNavigator()
+    const reload = vi.fn()
+    const onUpdateReady = vi.fn()
+    let busy = true
+    installPwaUpdateHandlers({
+      windowObject,
+      navigatorObject,
+      reload,
+      now: () => 5000,
+      shouldDefer: () => busy,
+      onUpdateReady,
+    })
+
+    navigatorObject.serviceWorker.dispatchEvent(new Event('controllerchange'))
+    navigatorObject.serviceWorker.dispatchEvent(new Event('controllerchange'))
+
+    expect(onUpdateReady).toHaveBeenCalledTimes(1)
+    expect(reload).not.toHaveBeenCalled()
+
+    busy = false
+    navigatorObject.serviceWorker.dispatchEvent(new Event('controllerchange'))
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('registers prompt updates and applies them on request', async () => {
+    const apply = vi.fn()
+    const registerSW = vi.fn(() => apply)
+    const onNeedRefresh = vi.fn()
+    const cleanup = registerPwaUpdates({
+      onNeedRefresh,
+      loadRegister: async () => ({ registerSW }),
+    })
+
+    await vi.waitFor(() => expect(registerSW).toHaveBeenCalledTimes(1))
+    registerSW.mock.calls[0][0].onNeedRefresh()
+    expect(onNeedRefresh).toHaveBeenCalledTimes(1)
+    expect(applyPwaUpdate()).toBe(true)
+    expect(apply).toHaveBeenCalledWith(true)
+
+    cleanup()
   })
 
   it('removes listeners when cleaned up', () => {

@@ -926,6 +926,12 @@ export class Synth {
     this._scheduleNote(ctx, bus, midi, ctx.currentTime + 0.02, hold, 0.95, voice, sustain)
   }
 
+  playClick() {
+    const ctx = this._ensureCtx()
+    const bus = this._output(ctx)
+    this._click(ctx, bus, ctx.currentTime + 0.02)
+  }
+
   async render(seqs, { tempo = 90, tail = 1.4, voice, sustain = 0, metronome = false } = {}) {
     const beat = 60 / tempo
     let longestBeats = 0

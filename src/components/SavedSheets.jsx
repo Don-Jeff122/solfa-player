@@ -17,6 +17,13 @@ function whenSaved(timestamp) {
   return date.toLocaleDateString(undefined, options)
 }
 
+function formatBytes(value) {
+  const bytes = Math.max(0, Number(value) || 0)
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
 function importMessage(result) {
   if (!result.imported && result.skipped) {
     return `No new sheets. ${result.skipped} already in the library.`
@@ -31,6 +38,8 @@ function importMessage(result) {
 /** The library of sheets kept in this browser. */
 export default function SavedSheets({
   sheets,
+  maxSheets,
+  storageInfo,
   activeId,
   undo,
   onLoad,
@@ -84,7 +93,10 @@ export default function SavedSheets({
       setFeedback({ tone: 'error', text: result?.error || 'Could not copy that sheet.' })
       return
     }
-    setFeedback({ tone: 'ok', text: `Copied as “${result.name}”.` })
+    const dropped = result.dropped
+      ? ` ${result.dropped} older sheet${result.dropped === 1 ? '' : 's'} dropped at the ${result.max || maxSheets} sheet limit.`
+      : ''
+    setFeedback({ tone: 'ok', text: `Copied as “${result.name}”.${dropped}` })
   }
 
   function exportSheets() {
@@ -117,9 +129,25 @@ export default function SavedSheets({
           <p className="library-note">Saved in this browser</p>
         </div>
         <span className="library-count">
-          {query ? `${filtered.length} of ${sheets.length}` : `${sheets.length} saved`}
+          {query
+            ? `${filtered.length} of ${sheets.length}`
+            : maxSheets
+              ? `${sheets.length} of ${maxSheets}`
+              : `${sheets.length} saved`}
         </span>
       </div>
+
+      {maxSheets && sheets.length >= maxSheets && (
+        <p className="library-cap-warning" role="status">
+          The library is full ({maxSheets} sheets). Delete or export a sheet before saving more.
+        </p>
+      )}
+      {storageInfo?.quota > 0 && (
+        <p className="library-storage" title="Storage used by this browser for the app and library">
+          Browser storage: {formatBytes(storageInfo.usage)} of {formatBytes(storageInfo.quota)}
+          {storageInfo.persisted ? ' · persisted' : ' · may be cleared by the browser'}
+        </p>
+      )}
 
       <div className="library-tools">
         <label className="library-search">

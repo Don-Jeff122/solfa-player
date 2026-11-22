@@ -30,6 +30,8 @@ describe('draftStore', () => {
         sustain: 'long',
         repeat: true,
         metronome: false,
+        countIn: true,
+        autoFollow: false,
         voiceOctaves: { Soprano: 1, Bass: -2 },
         partSel: ['Soprano', 'Bass'],
         activeSheetId: 'sheet-1',
@@ -48,6 +50,8 @@ describe('draftStore', () => {
       sustain: 'long',
       repeat: true,
       metronome: false,
+      countIn: true,
+      autoFollow: false,
       voiceOctaves: { Soprano: 1, Bass: -2 },
       partSel: ['Soprano', 'Bass'],
       activeSheetId: 'sheet-1',
@@ -71,6 +75,22 @@ describe('draftStore', () => {
     expect(draft.octave).toBe(1)
     expect(draft.voiceOctaves).toEqual({ Alto: 3 })
     expect(draft.partSel).toEqual(['Alto'])
+  })
+
+  it('reads settings from a version 2 draft', () => {
+    const draft = loadDraft(
+      fakeStore(
+        JSON.stringify({
+          version: 2,
+          text: 'Do Re Mi',
+          settings: { tempo: 123, countIn: true, autoFollow: false },
+        })
+      )
+    )
+
+    expect(draft.tempo).toBe(123)
+    expect(draft.countIn).toBe(true)
+    expect(draft.autoFollow).toBe(false)
   })
 
   it('ignores missing, broken, or empty drafts', () => {

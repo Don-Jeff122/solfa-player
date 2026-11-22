@@ -16,11 +16,24 @@ export default function MobileTransport({
   progress,
   duration,
   tempo,
+  repeat,
+  metronome,
+  meter,
+  countIn,
+  autoFollow,
+  loopRange,
   onPlay,
   onPause,
   onStop,
   onSeek,
   onTempo,
+  onRepeat,
+  onMetronome,
+  onCountIn,
+  onAutoFollow,
+  onSetLoopStart,
+  onSetLoopEnd,
+  onClearLoop,
 }) {
   const total = duration > 0 ? duration : 0
   const shown = Math.min(Math.max(progress, 0), total)
@@ -59,6 +72,69 @@ export default function MobileTransport({
           <span className="mobile-transport-clock">{formatClock(total)}</span>
         </div>
       )}
+      <div className="mobile-transport-practice" role="group" aria-label="Practice controls">
+        <button
+          type="button"
+          className={`mobile-transport-chip${repeat ? ' active' : ''}`}
+          onClick={() => onRepeat?.(!repeat)}
+          aria-pressed={!!repeat}
+        >
+          Repeat
+        </button>
+        <button
+          type="button"
+          className={`mobile-transport-chip${metronome && meter ? ' active' : ''}`}
+          onClick={() => onMetronome?.(!metronome)}
+          aria-pressed={!!(metronome && meter)}
+          disabled={!meter}
+        >
+          Metronome
+        </button>
+        <button
+          type="button"
+          className={`mobile-transport-chip${countIn ? ' active' : ''}`}
+          onClick={() => onCountIn?.(!countIn)}
+          aria-pressed={!!countIn}
+          disabled={!meter}
+        >
+          Count-in
+        </button>
+        <button
+          type="button"
+          className={`mobile-transport-chip${autoFollow ? ' active' : ''}`}
+          onClick={() => onAutoFollow?.(!autoFollow)}
+          aria-pressed={!!autoFollow}
+        >
+          Follow
+        </button>
+        <button
+          type="button"
+          className={`mobile-transport-chip${loopRange ? ' active' : ''}`}
+          onClick={() => onSetLoopStart?.()}
+          disabled={!total}
+          aria-label="Set loop A"
+        >
+          A
+        </button>
+        <button
+          type="button"
+          className={`mobile-transport-chip${loopRange ? ' active' : ''}`}
+          onClick={() => onSetLoopEnd?.()}
+          disabled={!total}
+          aria-label="Set loop B"
+        >
+          B
+        </button>
+        {loopRange && (
+          <button
+            type="button"
+            className="mobile-transport-chip"
+            onClick={() => onClearLoop?.()}
+          >
+            Clear loop
+          </button>
+        )}
+      </div>
       <div className="mobile-transport-main">
         <div className="mobile-transport-actions">
           {isPlaying ? (

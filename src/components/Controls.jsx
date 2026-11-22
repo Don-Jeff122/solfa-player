@@ -20,6 +20,14 @@ export default function Controls({
   progress,
   duration,
   onSeek,
+  autoFollow,
+  onAutoFollow,
+  countIn,
+  onCountIn,
+  loopRange,
+  onSetLoopStart,
+  onSetLoopEnd,
+  onClearLoop,
   tempo,
   onTempo,
   keyFromSheet,
@@ -184,6 +192,59 @@ export default function Controls({
           <span className="time">{formatClock(duration)}</span>
         </div>
       )}
+      <div className="practice-row">
+        <button
+          type="button"
+          className={`btn btn-small btn-practice${loopRange ? ' active' : ''}`}
+          onClick={() => onSetLoopStart?.()}
+          disabled={!mediaPlayback || duration <= 0}
+          title="Set the A point at the current position (keyboard: A)"
+        >
+          Set A
+        </button>
+        <button
+          type="button"
+          className={`btn btn-small btn-practice${loopRange ? ' active' : ''}`}
+          onClick={() => onSetLoopEnd?.()}
+          disabled={!mediaPlayback || duration <= 0}
+          title="Set the B point at the current position (keyboard: B)"
+        >
+          Set B
+        </button>
+        <button
+          type="button"
+          className="btn btn-small btn-practice"
+          onClick={() => onClearLoop?.()}
+          disabled={!loopRange}
+          title="Clear the A–B loop (keyboard: X)"
+        >
+          Clear loop
+        </button>
+        <span className="practice-range">
+          {loopRange
+            ? `Loop ${formatClock(loopRange.start)}–${formatClock(loopRange.end)}`
+            : 'No A–B loop'}
+        </span>
+        <button
+          type="button"
+          className={`btn btn-small btn-practice${countIn ? ' active' : ''}`}
+          onClick={() => onCountIn?.(!countIn)}
+          aria-pressed={!!countIn}
+          disabled={!meter}
+          title={meter ? 'Play one bar of clicks before the music' : 'Needs a meter in the sheet'}
+        >
+          Count-in
+        </button>
+        <button
+          type="button"
+          className={`btn btn-small btn-practice${autoFollow ? ' active' : ''}`}
+          onClick={() => onAutoFollow?.(!autoFollow)}
+          aria-pressed={!!autoFollow}
+          title="Keep the current note in view while playing"
+        >
+          Follow notes
+        </button>
+      </div>
       <div className="controls-row selects">
         <label className="select-field">
           <span>Key</span>

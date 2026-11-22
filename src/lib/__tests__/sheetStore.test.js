@@ -68,6 +68,15 @@ describe('saveSheet', () => {
     ])
   })
 
+  it('saves practice settings with the sheet', () => {
+    const store = fakeStore()
+    const settings = { tempo: 112, countIn: true, autoFollow: false, partSel: ['Bass'] }
+    const { saved } = saveSheet({ name: 'Settings', text: SHEET, settings }, store)
+
+    expect(loadSheets(store)[0].settings).toMatchObject(settings)
+    expect(saved.settings).toMatchObject(settings)
+  })
+
   it('keeps the newest first', () => {
     const store = fakeStore()
     saveSheet({ name: 'One', text: 'Do' }, store)
@@ -94,14 +103,18 @@ describe('saveSheet', () => {
     expect(saved.text).toBe('Do  Re\n')
   })
 
-  it('caps the library and drops the oldest', () => {
+  it('caps the library and reports how many sheets were dropped', () => {
     const store = fakeStore()
-    for (let i = 0; i < MAX_SHEETS + 5; i++) saveSheet({ name: `Sheet ${i}`, text: 'Do' }, store)
+    let result
+    for (let i = 0; i < MAX_SHEETS + 5; i++) {
+      result = saveSheet({ name: `Sheet ${i}`, text: 'Do' }, store)
+    }
 
     const sheets = loadSheets(store)
     expect(sheets).toHaveLength(MAX_SHEETS)
     expect(sheets[0].name).toBe(`Sheet ${MAX_SHEETS + 4}`)
     expect(sheets.some((s) => s.name === 'Sheet 0')).toBe(false)
+    expect(result).toMatchObject({ dropped: 1, max: MAX_SHEETS })
   })
 
   it('refuses an empty name or an empty sheet', () => {
@@ -293,6 +306,19 @@ describe('duplicateSheet', () => {
     expect(result.sheet.id).not.toBe(saved.id)
     expect(result.sheet.text).toBe('Do Re')
     expect(result.sheets.map((s) => s.name)).toEqual(['Song (copy)', 'Song'])
+  })
+
+  it('carries practice settings into duplicates', () => {
+    const store = fakeStore()
+    const saved = saveSheet({
+      name: 'Song',
+      text: 'Do Re',
+      settings: { tempo: 88, countIn: true },
+    }, store).saved
+
+    const result = duplicateSheet(saved.id, store)
+
+    expect(result.sheet.settings).toMatchObject({ tempo: 88, countIn: true })
   })
 
   it('reports a missing sheet', () => {
