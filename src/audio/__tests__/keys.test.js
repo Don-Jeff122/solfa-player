@@ -1,16 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import {
-  audioChangeKind,
-  audioContentKey,
-  audioLiveSettingsKey,
-  audioLiveWavStartTime,
-  audioPlaybackRate,
-  audioPlaybackSource,
-  audioRenderKey,
-  audioStartBeat,
-} from '../keys.js'
+import { audioChangeKind, audioContentKey, audioPlaybackSource, audioRenderKey } from '../keys.js'
 import { parseSolfa } from '../../lib/parseSolfa.js'
-import { RENDER_LEAD_SECONDS } from '../../lib/timeline.js'
 
 const settings = {
   octave: 0,
@@ -58,42 +48,14 @@ describe('audio keys', () => {
     expect(audioRenderKey(content, { ...settings, repeat: true })).toBe(base)
   })
 
-  it('prefers media playback when prepared audio matches the content key', () => {
+  it('prefers media playback when the prepared audio matches the render key', () => {
     const content = audioContentKey(parseSolfa('Do Re Mi').result, 'C')
+    const render = audioRenderKey(content, settings)
 
-    expect(audioPlaybackSource(content, content, false)).toBe('media')
-    expect(audioPlaybackSource(null, content, false)).toBe('live')
-    expect(audioPlaybackSource('old-content', content, false)).toBe('live')
-    expect(audioPlaybackSource(content, content, true)).toBe('live')
-  })
-
-  it('converts tempo changes into a media playback rate', () => {
-    expect(audioPlaybackRate(90, 90)).toBe(1)
-    expect(audioPlaybackRate(90, 120)).toBeCloseTo(4 / 3, 6)
-    expect(audioPlaybackRate(120, 60)).toBe(0.5)
-  })
-
-  it('converts media time into a live start beat', () => {
-    expect(audioStartBeat(RENDER_LEAD_SECONDS, 120)).toBe(0)
-    expect(audioStartBeat(RENDER_LEAD_SECONDS + 1, 120)).toBe(2)
-    expect(audioStartBeat(0, 120)).toBe(0)
-  })
-
-  it('maps live playback position back onto a prepared WAV timeline', () => {
-    const playback = { beat: 4, tempo: 120, startedAt: 1000 }
-
-    expect(audioLiveWavStartTime(playback, 120, 1000)).toBe(RENDER_LEAD_SECONDS + 2)
-    expect(audioLiveWavStartTime(playback, 120, 2000)).toBe(RENDER_LEAD_SECONDS + 3)
-    expect(audioLiveWavStartTime(playback, 60, 2000)).toBe(RENDER_LEAD_SECONDS + 6)
-  })
-
-  it('excludes tempo and repeat from the live handoff key', () => {
-    const base = audioLiveSettingsKey(settings)
-
-    expect(audioLiveSettingsKey({ ...settings, tempo: 140 })).toBe(base)
-    expect(audioLiveSettingsKey({ ...settings, repeat: true })).toBe(base)
-    expect(audioLiveSettingsKey({ ...settings, sound: 'organ' })).not.toBe(base)
-    expect(audioLiveSettingsKey({ ...settings, activeParts: ['S', 'A'] })).not.toBe(base)
+    expect(audioPlaybackSource(render, render, false)).toBe('media')
+    expect(audioPlaybackSource(null, render, false)).toBe('live')
+    expect(audioPlaybackSource('old-render', render, false)).toBe('live')
+    expect(audioPlaybackSource(render, render, true)).toBe('live')
   })
 
   it('classifies only note and key changes as content changes', () => {

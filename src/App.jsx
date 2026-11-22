@@ -19,12 +19,8 @@ import { audioBufferToWavBlob } from './audio/wav.js'
 import {
   audioChangeKind,
   audioContentKey,
-  audioLiveSettingsKey,
-  audioLiveWavStartTime,
-  audioPlaybackRate,
   audioPlaybackSource,
   audioRenderKey,
-  audioStartBeat,
 } from './audio/keys.js'
 import { parseSolfa } from './lib/parseSolfa.js'
 import {
@@ -212,10 +208,6 @@ export default function App() {
   const bgCacheRef = useRef(null)
   const bgJobRef = useRef({ id: 0, key: null })
   const bgRetiredRef = useRef([])
-  const liveWavCacheRef = useRef(null)
-  const liveWavJobRef = useRef({ id: 0, key: null })
-  const activeWavCacheRef = useRef(null)
-  const livePlaybackRef = useRef({ beat: 0, tempo: 0, startedAt: 0 })
   const suppressPauseRef = useRef(false)
   const pendingPlayRef = useRef(false)
   const backgroundPlaybackKeyRef = useRef(null)
@@ -432,30 +424,14 @@ export default function App() {
       }),
     [contentKey, octave, activeParts, voiceOctaves, tempo, sound, sustain, metronome]
   )
-  const liveSettingsKey = useMemo(
-    () =>
-      audioLiveSettingsKey({
-        octave,
-        activeParts,
-        voiceOctaves,
-        sound,
-        sustain,
-        metronome,
-      }),
-    [octave, activeParts, voiceOctaves, sound, sustain, metronome]
-  )
   const timeline = useMemo(
     () => (sequences ? buildTimeline(sequences, tempo) : []),
     [sequences, tempo]
   )
-  const contentKeyRef = useRef(contentKey)
   const renderKeyRef = useRef(renderKey)
-  const preparedContentKeyRef = useRef(null)
+  const preparedContentKeyRef = useRef(contentKey)
   const previousContentKeyRef = useRef(contentKey)
   const previousRenderKeyRef = useRef(renderKey)
-  const previousLiveSettingsKeyRef = useRef(liveSettingsKey)
-  const pendingLiveStartBeatRef = useRef(null)
-  contentKeyRef.current = contentKey
   renderKeyRef.current = renderKey
 
   const cancelUiFrame = useCallback(() => {
@@ -493,9 +469,8 @@ export default function App() {
   }, [synth, liveFallback])
 
   const stopPlayback = useCallback(() => {
+    pendingPlayRef.current = false
     backgroundPlaybackKeyRef.current = null
-    activeWavCacheRef.current = null
-
     if (handleRef.current) {
       handleRef.current.stop()
       handleRef.current = null
@@ -549,12 +524,9 @@ export default function App() {
         }
       }
       if (bgCacheRef.current?.url) URL.revokeObjectURL(bgCacheRef.current.url)
-      if (liveWavCacheRef.current?.url) URL.revokeObjectURL(liveWavCacheRef.current.url)
       for (const url of bgRetiredRef.current) URL.revokeObjectURL(url)
       // eslint-disable-next-line react-hooks/exhaustive-deps
       bgJobRef.current.id++
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-      liveWavJobRef.current.id++
       setAudioSessionType('auto')
       if (typeof navigator !== 'undefined' && navigator.mediaSession) {
         try {
@@ -569,26 +541,19 @@ export default function App() {
     }
   }, [synth, cancelUiFrame])
 
-  const startLivePlayback = useCallback((startBeat = 0) => {
+  const startLivePlayback = useCallback(() => {
     if (!sequences || !sequences.length || !totalBeats) return
     if (handleRef.current) handleRef.current.stop()
     handleRef.current = null
     resetUi()
     setAudioError(null)
     setLiveFallback(true)
-    activeWavCacheRef.current = null
-    livePlaybackRef.current = {
-      beat: Math.max(0, Number(startBeat) || 0),
-      tempo,
-      startedAt: typeof performance !== 'undefined' ? performance.now() : Date.now(),
-    }
     try {
       const ctx = synth._ensureCtx?.() || synth.ctx
       if (ctx?.state === 'suspended' && ctx.resume) ctx.resume()
     } catch {}
     handleRef.current = synth.play(sequences, {
       tempo,
-      startBeat,
       voice: sound,
       sustain: ring,
       metronome,
@@ -627,13 +592,10 @@ export default function App() {
       { contentKey: previousContentKeyRef.current, renderKey: previousRenderKeyRef.current },
       { contentKey, renderKey }
     )
-    const liveSettingChanged = previousLiveSettingsKeyRef.current !== liveSettingsKey
     previousContentKeyRef.current = contentKey
     previousRenderKeyRef.current = renderKey
-    previousLiveSettingsKeyRef.current = liveSettingsKey
     if (change === 'none') return
     if (change === 'content') {
-      pendingLiveStartBeatRef.current = null
       if (isPlaying || isPaused) {
         stopPlayback()
         pendingPlayRef.current = true
@@ -641,75 +603,27 @@ export default function App() {
       return
     }
     pendingPlayRef.current = false
-    if (!isPlaying) {
-      const cached = activeWavCacheRef.current || bgCacheRef.current
-      const expectedKey = backgroundPlaybackKeyRef.current || contentKey
-      if (liveSettingChanged && !liveFallback && cached?.key === expectedKey) {
-        pendingLiveStartBeatRef.current = audioStartBeat(
-          audioRef.current?.currentTime || 0,
-          cached.renderTempo
-        )
-      }
-      return
-    }
-    if (liveFallback) {
+    if (isPlaying) {
       stopPlayback()
       startLivePlayback()
-      return
     }
-    if (!liveSettingChanged) return
-    const cached = activeWavCacheRef.current || bgCacheRef.current
-    const expectedKey = backgroundPlaybackKeyRef.current || contentKey
-    if (cached?.key !== expectedKey) return
-    const startBeat = audioStartBeat(audioRef.current?.currentTime || 0, cached.renderTempo)
-    pendingLiveStartBeatRef.current = null
-    stopPlayback()
-    startLivePlayback(startBeat)
-  }, [
-    contentKey,
-    renderKey,
-    liveSettingsKey,
-    isPlaying,
-    isPaused,
-    liveFallback,
-    stopPlayback,
-    startLivePlayback,
-  ])
+  }, [contentKey, renderKey, isPlaying, isPaused, stopPlayback, startLivePlayback])
 
-  const getPlaybackRate = useCallback(() => {
-    if (liveFallback) return 1
-    const cached = activeWavCacheRef.current
-    if (!cached) return 1
-    return audioPlaybackRate(cached.renderTempo, tempo)
-  }, [liveFallback, tempo])
-
-  useEffect(() => {
-    const audio = audioRef.current
-    const cached = activeWavCacheRef.current
-    if (!audio || liveFallback || !cached) return
-    if ('preservesPitch' in audio) audio.preservesPitch = true
-    if ('webkitPreservesPitch' in audio) audio.webkitPreservesPitch = true
-    audio.playbackRate = audioPlaybackRate(cached.renderTempo, tempo)
-  }, [tempo, liveFallback, bgStatus])
-
-  const updateMediaPosition = useCallback(
-    (at) => {
-      if (typeof navigator === 'undefined' || !navigator.mediaSession?.setPositionState) return
-      const total = activeWavCacheRef.current?.duration
-      if (!Number.isFinite(total) || total <= 0) return
-      const mediaPosition = Math.min(Math.max(Number(at) || 0, 0), Math.max(total - 0.01, 0))
-      try {
-        navigator.mediaSession.setPositionState({
-          duration: total,
-          playbackRate: getPlaybackRate(),
-          position: mediaPosition,
-        })
-      } catch {
-        /* some browsers reject position updates */
-      }
-    },
-    [getPlaybackRate]
-  )
+  const updateMediaPosition = useCallback((at) => {
+    if (typeof navigator === 'undefined' || !navigator.mediaSession?.setPositionState) return
+    const total = bgCacheRef.current?.duration
+    if (!Number.isFinite(total) || total <= 0) return
+    const position = Math.min(Math.max(Number(at) || 0, 0), Math.max(total - 0.01, 0))
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: total,
+        playbackRate: 1,
+        position,
+      })
+    } catch {
+      /* some browsers reject position updates */
+    }
+  }, [])
 
   /**
    * Paint the chips and piano keys for a position on the prepared track.
@@ -718,12 +632,8 @@ export default function App() {
    */
   const syncTimelineUi = useCallback(
     (at) => {
-      const activeTimeline =
-        !liveFallback && activeWavCacheRef.current?.timeline?.length
-          ? activeWavCacheRef.current.timeline
-          : timeline
-      if (!activeTimeline.length) return
-      const state = timelineAt(activeTimeline, at)
+      if (!timeline.length) return
+      const state = timelineAt(timeline, at)
       const previous = noteIndexesRef.current
       let changed = state.indexes.length !== previous.length
       if (!changed) {
@@ -751,21 +661,21 @@ export default function App() {
       activeMidiRef.current = state.midi
       queueUi()
     },
-    [timeline, liveFallback, queueUi]
+    [timeline, queueUi]
   )
 
   const prepareBackground = useCallback(async () => {
     if (!sequences || !sequences.length || !(totalBeats > 0)) return
     const cached = bgCacheRef.current
-    if (cached?.key === contentKey) {
+    if (cached?.key === renderKey) {
       preparedContentKeyRef.current = contentKey
       setBgStatus('ready')
       setBgDuration(cached.duration)
       return
     }
-    if (bgJobRef.current.key === contentKey) return
+    if (bgJobRef.current.key === renderKey) return
     const id = ++bgJobRef.current.id
-    bgJobRef.current.key = contentKey
+    bgJobRef.current.key = renderKey
     setBgStatus('preparing')
     try {
       const tail = Math.max(1.4, getVoice(sound).release + ring + 0.3)
@@ -776,18 +686,12 @@ export default function App() {
         sustain: ring,
         metronome,
       })
-      if (bgJobRef.current.id !== id || contentKeyRef.current !== contentKey) {
+      if (bgJobRef.current.id !== id || renderKeyRef.current !== renderKey) {
         return
       }
       const url = URL.createObjectURL(audioBufferToWavBlob(buffer))
       const previous = bgCacheRef.current
-      bgCacheRef.current = {
-        key: contentKey,
-        url,
-        duration: buffer.duration,
-        renderTempo: tempo,
-        timeline: buildTimeline(sequences, tempo),
-      }
+      bgCacheRef.current = { key: renderKey, url, duration: buffer.duration }
       if (previous?.url && previous.url !== url) {
         if (audioRef.current && audioRef.current.src === previous.url) {
           bgRetiredRef.current.push(previous.url)
@@ -805,54 +709,7 @@ export default function App() {
     } finally {
       if (bgJobRef.current.id === id) bgJobRef.current.key = null
     }
-  }, [contentKey, sequences, totalBeats, tempo, sound, ring, metronome, synth])
-
-  const prepareLiveWav = useCallback(async () => {
-    if (!sequences || !sequences.length || !(totalBeats > 0)) return
-    const cached = liveWavCacheRef.current
-    if (cached?.key === renderKey) return
-    if (liveWavJobRef.current.key === renderKey) return
-    const id = ++liveWavJobRef.current.id
-    liveWavJobRef.current.key = renderKey
-    try {
-      const tail = Math.max(1.4, getVoice(sound).release + ring + 0.3)
-      const buffer = await synth.render(sequences, {
-        tempo,
-        tail,
-        voice: sound,
-        sustain: ring,
-        metronome,
-      })
-      if (liveWavJobRef.current.id !== id || renderKeyRef.current !== renderKey) return
-      const url = URL.createObjectURL(audioBufferToWavBlob(buffer))
-      const previous = liveWavCacheRef.current
-      liveWavCacheRef.current = {
-        key: renderKey,
-        url,
-        duration: buffer.duration,
-        renderTempo: tempo,
-        timeline: buildTimeline(sequences, tempo),
-      }
-      if (previous?.url && previous.url !== url) {
-        if (audioRef.current && audioRef.current.src === previous.url) {
-          bgRetiredRef.current.push(previous.url)
-        } else {
-          URL.revokeObjectURL(previous.url)
-        }
-      }
-    } catch (err) {
-      if (liveWavJobRef.current.id !== id) return
-      console.error('Live background audio preparation failed:', err)
-    } finally {
-      if (liveWavJobRef.current.id === id) liveWavJobRef.current.key = null
-    }
-  }, [renderKey, sequences, totalBeats, tempo, sound, ring, metronome, synth])
-
-  useEffect(() => {
-    if (!liveFallback || !isPlaying || !canPlay) return undefined
-    const timer = setTimeout(prepareLiveWav, 300)
-    return () => clearTimeout(timer)
-  }, [liveFallback, isPlaying, canPlay, prepareLiveWav])
+  }, [contentKey, renderKey, sequences, totalBeats, tempo, sound, ring, metronome, synth])
 
   const failBackgroundPlayback = useCallback(() => {
     backgroundPlaybackKeyRef.current = null
@@ -863,93 +720,59 @@ export default function App() {
     startLivePlayback()
   }, [resetUi, startLivePlayback])
 
-  const applyMediaRate = useCallback(
-    (audio, cached) => {
-      if ('preservesPitch' in audio) audio.preservesPitch = true
-      if ('webkitPreservesPitch' in audio) audio.webkitPreservesPitch = true
-      audio.playbackRate = audioPlaybackRate(cached.renderTempo, tempo)
-    },
-    [tempo]
-  )
-
-  const startCachedPlayback = useCallback(
-    (cached, expectedKey, startTime = 0) => {
-      const audio = audioRef.current
-      if (!audio || !cached || cached.key !== expectedKey) return false
-      setAudioError(null)
-      setLiveFallback(false)
-      activeWavCacheRef.current = cached
-      setAudioSessionType('playback')
-      audio.loop = repeatRef.current
-      applyMediaRate(audio, cached)
-      if (audio.src !== cached.url) {
-        audio.src = cached.url
-        for (const url of bgRetiredRef.current) URL.revokeObjectURL(url)
-        bgRetiredRef.current = []
-      }
-      const start = Math.min(
-        Math.max(Number(startTime) || 0, 0),
-        Math.max(cached.duration - 0.01, 0)
-      )
-      try {
-        audio.currentTime = start
-      } catch {
-        /* metadata not ready yet */
-      }
-      resetUi()
-      setPosition(start)
-      setBgDuration(cached.duration)
-      backgroundPlaybackKeyRef.current = expectedKey
-      let playing
-      try {
-        playing = audio.play()
-      } catch (err) {
-        failBackgroundPlayback(err)
-        return false
-      }
-      setIsPlaying(true)
-      setIsPaused(false)
-      if (typeof navigator !== 'undefined' && navigator.mediaSession) {
-        try {
-          navigator.mediaSession.playbackState = 'playing'
-        } catch {
-          /* unsupported */
-        }
-      }
-      updateMediaPosition(start)
-      if (playing && typeof playing.catch === 'function') {
-        playing.catch(failBackgroundPlayback)
-      }
-      return true
-    },
-    [applyMediaRate, resetUi, updateMediaPosition, failBackgroundPlayback]
-  )
-
   const startBackgroundPlayback = useCallback(() => {
-    const cached = bgCacheRef.current
-    if (!cached || cached.key !== contentKey) return false
-    return startCachedPlayback(cached, contentKey, 0)
-  }, [contentKey, startCachedPlayback])
-
-  const startLiveWavPlayback = useCallback(
-    (startTime = 0) => {
-      const cached = liveWavCacheRef.current
-      if (!cached || cached.key !== renderKey) return false
-      return startCachedPlayback(cached, renderKey, startTime)
-    },
-    [renderKey, startCachedPlayback]
-  )
-
-  const resumeBackground = useCallback(() => {
     const audio = audioRef.current
-    const cached = activeWavCacheRef.current
-    const expectedKey = backgroundPlaybackKeyRef.current
-    if (!audio || !cached || !expectedKey || cached.key !== expectedKey) return false
+    const cached = bgCacheRef.current
+    if (!audio || !cached || cached.key !== renderKey) return false
     setAudioError(null)
     setLiveFallback(false)
     setAudioSessionType('playback')
     audio.loop = repeatRef.current
-    applyMediaRate(audio, cached)
+    if (audio.src !== cached.url) {
+      audio.src = cached.url
+      for (const url of bgRetiredRef.current) URL.revokeObjectURL(url)
+      bgRetiredRef.current = []
+    }
+    try {
+      audio.currentTime = 0
+    } catch {
+      /* metadata not ready yet */
+    }
+    resetUi()
+    setPosition(0)
+    setBgDuration(cached.duration)
+    backgroundPlaybackKeyRef.current = renderKey
+    let playing
+    try {
+      playing = audio.play()
+    } catch (err) {
+      failBackgroundPlayback(err)
+      return false
+    }
+    setIsPlaying(true)
+    setIsPaused(false)
+    if (typeof navigator !== 'undefined' && navigator.mediaSession) {
+      try {
+        navigator.mediaSession.playbackState = 'playing'
+      } catch {
+        /* unsupported */
+      }
+    }
+    updateMediaPosition(0)
+    if (playing && typeof playing.catch === 'function') {
+      playing.catch(failBackgroundPlayback)
+    }
+    return true
+  }, [renderKey, resetUi, updateMediaPosition, failBackgroundPlayback])
+
+  const resumeBackground = useCallback(() => {
+    const audio = audioRef.current
+    const cached = bgCacheRef.current
+    if (!audio || !cached || cached.key !== renderKey) return false
+    setAudioError(null)
+    setLiveFallback(false)
+    setAudioSessionType('playback')
+    audio.loop = repeatRef.current
     if (audio.src !== cached.url) {
       audio.src = cached.url
       setPosition(0)
@@ -961,8 +784,7 @@ export default function App() {
       }
       setPosition(0)
     }
-    backgroundPlaybackKeyRef.current = expectedKey
-    setBgDuration(cached.duration)
+    backgroundPlaybackKeyRef.current = renderKey
     let playing
     try {
       playing = audio.play()
@@ -984,7 +806,7 @@ export default function App() {
       playing.catch(failBackgroundPlayback)
     }
     return true
-  }, [applyMediaRate, updateMediaPosition, failBackgroundPlayback])
+  }, [renderKey, updateMediaPosition, failBackgroundPlayback])
 
   const pauseBackground = useCallback(() => {
     const audio = audioRef.current
@@ -1004,12 +826,9 @@ export default function App() {
   const seekBackground = useCallback(
     (target) => {
       const audio = audioRef.current
-      const total = activeWavCacheRef.current?.duration
+      const total = bgCacheRef.current?.duration
       if (!audio || !Number.isFinite(total) || total <= 0) return
-      const rate = getPlaybackRate()
-      const shownTotal = total / rate
-      const shownAt = Math.min(Math.max(Number(target) || 0, 0), Math.max(shownTotal - 0.01, 0))
-      const at = shownAt * rate
+      const at = Math.min(Math.max(Number(target) || 0, 0), Math.max(total - 0.01, 0))
       try {
         audio.currentTime = at
       } catch {
@@ -1019,7 +838,7 @@ export default function App() {
       updateMediaPosition(at)
       if (isPlaying || isPaused) syncTimelineUi(at)
     },
-    [getPlaybackRate, isPlaying, isPaused, syncTimelineUi, updateMediaPosition]
+    [isPlaying, isPaused, syncTimelineUi, updateMediaPosition]
   )
 
   const handleAudioPlay = useCallback(() => {
@@ -1084,15 +903,10 @@ export default function App() {
   }, [resetUi, startLivePlayback])
 
   const startPlayback = useCallback(() => {
-    const cached = activeWavCacheRef.current
-    const expectedKey = backgroundPlaybackKeyRef.current
-    const source = audioPlaybackSource(cached?.key, expectedKey, liveFallback)
-    if (source === 'media' && cached && expectedKey && startCachedPlayback(cached, expectedKey, 0)) {
-      return
-    }
-    if (source === 'media' && !liveFallback && startBackgroundPlayback()) return
+    const source = audioPlaybackSource(bgCacheRef.current?.key, renderKey, liveFallback)
+    if (source === 'media' && startBackgroundPlayback()) return
     startLivePlayback()
-  }, [liveFallback, startBackgroundPlayback, startCachedPlayback, startLivePlayback])
+  }, [liveFallback, renderKey, startBackgroundPlayback, startLivePlayback])
 
   // The restart is triggered from the synth's done callback, which is created
   // once per pass, so it reads these refs to see the current settings.
@@ -1100,31 +914,12 @@ export default function App() {
 
   const handlePlay = () => {
     pendingPlayRef.current = false
-    const pendingStartBeat = pendingLiveStartBeatRef.current
-    if (pendingStartBeat != null) {
-      pendingLiveStartBeatRef.current = null
-      if (isPlaying || isPaused) stopPlayback()
-      startLivePlayback(pendingStartBeat)
-      return
-    }
-    if (isPaused && !liveFallback && activeWavCacheRef.current) {
+    if (isPaused && !liveFallback && bgCacheRef.current?.key === renderKey) {
       resumeBackground()
       return
     }
-    const cached = activeWavCacheRef.current
-    const expectedKey = backgroundPlaybackKeyRef.current
-    if (cached && expectedKey && cached.key === expectedKey) {
-      if (isPlaying || isPaused) stopPlayback()
-      if (startCachedPlayback(cached, expectedKey, 0)) return
-    }
-    const primary = bgCacheRef.current
-    if (primary?.key === contentKey) {
-      if (isPlaying || isPaused) stopPlayback()
-      if (startBackgroundPlayback()) return
-    }
-    if (isPlaying || isPaused) stopPlayback()
-    pendingPlayRef.current = true
-    if (bgStatus !== 'preparing') prepareBackground()
+    stopPlayback()
+    startPlayback()
   }
 
   mediaActionsRef.current = {
@@ -1142,7 +937,7 @@ export default function App() {
 
   useEffect(() => {
     const cached = bgCacheRef.current
-    if (cached?.key === contentKey) {
+    if (cached?.key === renderKey) {
       preparedContentKeyRef.current = contentKey
       setBgStatus('ready')
       setBgDuration(cached.duration)
@@ -1169,6 +964,7 @@ export default function App() {
     return () => clearTimeout(timer)
   }, [
     contentKey,
+    renderKey,
     isPlaying,
     isPaused,
     rendering,
@@ -1180,7 +976,7 @@ export default function App() {
 
   useEffect(() => {
     if (!pendingPlayRef.current) return
-    if (bgCacheRef.current?.key === contentKey && bgStatus === 'ready') {
+    if (bgCacheRef.current?.key === renderKey && bgStatus === 'ready') {
       pendingPlayRef.current = false
       stopPlayback()
       startBackgroundPlayback()
@@ -1190,36 +986,20 @@ export default function App() {
       pendingPlayRef.current = false
       startLivePlayback()
     }
-  }, [contentKey, bgStatus, stopPlayback, startBackgroundPlayback, startLivePlayback])
+  }, [renderKey, bgStatus, stopPlayback, startBackgroundPlayback, startLivePlayback])
 
   useEffect(() => {
     if (typeof document === 'undefined') return undefined
     const onVisibility = () => {
       if (document.visibilityState !== 'hidden' || !isPlaying || !liveFallback) return
-      const liveCached = liveWavCacheRef.current
-      if (liveCached?.key === renderKey) {
-        const live = livePlaybackRef.current
-        const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
-        const startTime = audioLiveWavStartTime(live, liveCached.renderTempo, now)
-        stopPlayback()
-        if (startLiveWavPlayback(startTime)) return
-      }
       const cached = bgCacheRef.current
-      if (!cached || cached.key !== contentKey) return
+      if (!cached || cached.key !== renderKey) return
       stopPlayback()
       startBackgroundPlayback()
     }
     document.addEventListener('visibilitychange', onVisibility)
     return () => document.removeEventListener('visibilitychange', onVisibility)
-  }, [
-    isPlaying,
-    liveFallback,
-    contentKey,
-    renderKey,
-    stopPlayback,
-    startBackgroundPlayback,
-    startLiveWavPlayback,
-  ])
+  }, [isPlaying, liveFallback, renderKey, stopPlayback, startBackgroundPlayback])
 
   useEffect(() => {
     if (!isPlaying || liveFallback) return
@@ -1549,9 +1329,6 @@ export default function App() {
       : activeParts.length === 1
         ? activeParts[0]
         : `${activeParts.length} parts`
-  const mediaRate = getPlaybackRate()
-  const shownDuration = bgDuration / mediaRate
-  const shownPosition = position / mediaRate
 
   return (
     <div className={`app${mobileDockVisible ? ' has-mobile-dock' : ''}`}>
@@ -1864,8 +1641,8 @@ export default function App() {
             onStop={stopPlayback}
             isPaused={isPaused}
             onPause={pauseBackground}
-            progress={shownPosition}
-            duration={shownDuration}
+            progress={position}
+            duration={bgDuration}
             onSeek={seekBackground}
             tempo={tempo}
             onTempo={setTempo}
@@ -1929,7 +1706,7 @@ export default function App() {
             )}
             {!audioError && !error && liveFallback && isPlaying && (
               <span className="status-busy">
-                Live playback active; current settings apply now.
+                Playing in live mode; background audio is unavailable.
               </span>
             )}
             {!audioError &&
@@ -1969,8 +1746,8 @@ export default function App() {
         isPaused={isPaused}
         mediaPlayback={!liveFallback}
         preparing={bgStatus === 'preparing'}
-        progress={shownPosition}
-        duration={shownDuration}
+        progress={position}
+        duration={bgDuration}
         tempo={tempo}
         onPlay={handlePlay}
         onPause={pauseBackground}
