@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import PracticeBar from './PracticeBar.jsx'
+import Icon from './Icon.jsx'
 import { formatClock } from '../lib/timeline.js'
 
 const TEMPO_MIN = 40
@@ -34,27 +37,43 @@ export default function MobileTransport({
   onSetLoopStart,
   onSetLoopEnd,
   onClearLoop,
+  defaultPracticeOpen = false,
 }) {
+  const [practiceOpen, setPracticeOpen] = useState(defaultPracticeOpen)
   const total = duration > 0 ? duration : 0
   const shown = Math.min(Math.max(progress, 0), total)
   const tempoFill = ((tempo - TEMPO_MIN) / (TEMPO_MAX - TEMPO_MIN)) * 100
   const playLabel = preparing && !isPaused ? 'Preparing audio' : isPaused ? 'Resume' : 'Play'
+  const practiceActive = repeat || metronome || countIn || !!loopRange
+
   return (
     <div
-      className={`mobile-transport${visible ? ' is-visible' : ''}`}
+      className={`mobile-transport${visible ? ' is-visible' : ''}${practiceOpen ? ' practice-open' : ''}`}
       role="region"
       aria-label="Practice player"
       aria-hidden={visible ? undefined : true}
       inert={visible ? undefined : true}
     >
-      {title && (
-        <div className="mobile-transport-track">
-          <span className="mobile-transport-title" title={title}>
-            {title}
-          </span>
-          {subtitle && <span className="mobile-transport-subtitle">{subtitle}</span>}
-        </div>
-      )}
+      <div className="mobile-transport-top">
+        {title && (
+          <div className="mobile-transport-track">
+            <span className="mobile-transport-title" title={title}>
+              {title}
+            </span>
+            {subtitle && <span className="mobile-transport-subtitle">{subtitle}</span>}
+          </div>
+        )}
+        <button
+          type="button"
+          className={`mobile-practice-toggle${practiceActive ? ' active' : ''}`}
+          onClick={() => setPracticeOpen((value) => !value)}
+          aria-expanded={practiceOpen}
+        >
+          <Icon name="settings" size={15} />
+          Practice
+        </button>
+      </div>
+
       {total > 0 && (
         <div className="mobile-transport-progress-row">
           <span className="mobile-transport-clock">{formatClock(shown)}</span>
@@ -72,69 +91,30 @@ export default function MobileTransport({
           <span className="mobile-transport-clock">{formatClock(total)}</span>
         </div>
       )}
-      <div className="mobile-transport-practice" role="group" aria-label="Practice controls">
-        <button
-          type="button"
-          className={`mobile-transport-chip${repeat ? ' active' : ''}`}
-          onClick={() => onRepeat?.(!repeat)}
-          aria-pressed={!!repeat}
-        >
-          Repeat
-        </button>
-        <button
-          type="button"
-          className={`mobile-transport-chip${metronome && meter ? ' active' : ''}`}
-          onClick={() => onMetronome?.(!metronome)}
-          aria-pressed={!!(metronome && meter)}
-          disabled={!meter}
-        >
-          Metronome
-        </button>
-        <button
-          type="button"
-          className={`mobile-transport-chip${countIn ? ' active' : ''}`}
-          onClick={() => onCountIn?.(!countIn)}
-          aria-pressed={!!countIn}
-          disabled={!meter}
-        >
-          Count-in
-        </button>
-        <button
-          type="button"
-          className={`mobile-transport-chip${autoFollow ? ' active' : ''}`}
-          onClick={() => onAutoFollow?.(!autoFollow)}
-          aria-pressed={!!autoFollow}
-        >
-          Follow
-        </button>
-        <button
-          type="button"
-          className={`mobile-transport-chip${loopRange ? ' active' : ''}`}
-          onClick={() => onSetLoopStart?.()}
-          disabled={!total}
-          aria-label="Set loop A"
-        >
-          A
-        </button>
-        <button
-          type="button"
-          className={`mobile-transport-chip${loopRange ? ' active' : ''}`}
-          onClick={() => onSetLoopEnd?.()}
-          disabled={!total}
-          aria-label="Set loop B"
-        >
-          B
-        </button>
-        {loopRange && (
-          <button
-            type="button"
-            className="mobile-transport-chip"
-            onClick={() => onClearLoop?.()}
-          >
-            Clear loop
-          </button>
-        )}
-      </div>
+
+      {practiceOpen && (
+        <div className="mobile-practice-panel">
+          <PracticeBar
+            compact
+            mediaPlayback={mediaPlayback}
+            duration={duration}
+            meter={meter}
+            repeat={repeat}
+            metronome={metronome}
+            countIn={countIn}
+            autoFollow={autoFollow}
+            loopRange={loopRange}
+            onRepeat={onRepeat}
+            onMetronome={onMetronome}
+            onCountIn={onCountIn}
+            onAutoFollow={onAutoFollow}
+            onSetLoopStart={onSetLoopStart}
+            onSetLoopEnd={onSetLoopEnd}
+            onClearLoop={onClearLoop}
+          />
+        </div>
+      )}
+
       <div className="mobile-transport-main">
         <div className="mobile-transport-actions">
           {isPlaying ? (

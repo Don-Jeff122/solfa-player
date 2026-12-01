@@ -49,6 +49,7 @@ export default function SavedSheets({
   onDuplicate,
   onExport,
   onImport,
+  embedded = false,
 }) {
   const [query, setQuery] = useState('')
   const [editingId, setEditingId] = useState(null)
@@ -122,20 +123,26 @@ export default function SavedSheets({
   }
 
   return (
-    <section className="library" aria-labelledby="sheet-library-title">
-      <div className="library-head">
-        <div>
-          <h3 id="sheet-library-title">Sheet library</h3>
-          <p className="library-note">Saved in this browser</p>
+    <section className={`library${embedded ? ' embedded' : ''}`} aria-labelledby="sheet-library-title">
+      {embedded ? (
+        <h3 id="sheet-library-title" className="sr-only">
+          Sheet library
+        </h3>
+      ) : (
+        <div className="library-head">
+          <div>
+            <h3 id="sheet-library-title">Sheet library</h3>
+            <p className="library-note">Saved in this browser</p>
+          </div>
+          <span className="library-count">
+            {query
+              ? `${filtered.length} of ${sheets.length}`
+              : maxSheets
+                ? `${sheets.length} of ${maxSheets}`
+                : `${sheets.length} saved`}
+          </span>
         </div>
-        <span className="library-count">
-          {query
-            ? `${filtered.length} of ${sheets.length}`
-            : maxSheets
-              ? `${sheets.length} of ${maxSheets}`
-              : `${sheets.length} saved`}
-        </span>
-      </div>
+      )}
 
       {maxSheets && sheets.length >= maxSheets && (
         <p className="library-cap-warning" role="status">

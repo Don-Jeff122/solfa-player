@@ -16,8 +16,8 @@ export default defineConfig({
         short_name: 'Solfa',
         description:
           'Type tonic solfa and hear it played on a piano. Supports keys, parts (bass/tenor/alto/soprano), durations, WAV recording and Gemini-assisted page reading.',
-        theme_color: '#0b1122',
-        background_color: '#0b1122',
+        theme_color: '#0c0f15',
+        background_color: '#0c0f15',
         display: 'standalone',
         scope: './',
         start_url: './',
