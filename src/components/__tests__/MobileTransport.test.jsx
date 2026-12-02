@@ -98,6 +98,7 @@ describe('MobileTransport', () => {
       countIn: true,
       autoFollow: true,
       loopRange: { start: 1, end: 2 },
+      defaultPracticeOpen: true,
     })
 
     expect(html).toContain('aria-label="Practice controls"')
