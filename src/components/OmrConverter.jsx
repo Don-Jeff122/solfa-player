@@ -155,6 +155,7 @@ export default function OmrConverter({ onClose, onOpen, onSave }) {
   const [uploadPct, setUploadPct] = useState(0)
   const [converting, setConverting] = useState(false)
   const [connectionNotice, setConnectionNotice] = useState('')
+  const [warningsAcknowledged, setWarningsAcknowledged] = useState(false)
 
   const inputRef = useRef(null)
   const abortRef = useRef(null)
@@ -175,6 +176,7 @@ export default function OmrConverter({ onClose, onOpen, onSave }) {
     setError(null)
     setUploadPct(0)
     setConnectionNotice('')
+    setWarningsAcknowledged(false)
   }
 
   function stopConversion() {
@@ -346,11 +348,21 @@ export default function OmrConverter({ onClose, onOpen, onSave }) {
   const preview = xml.length > PREVIEW_LIMIT ? `${xml.slice(0, PREVIEW_LIMIT)}\n…preview shortened…` : xml
   const failureErrors = error?.validation?.errors || []
   const summary = job?.summary
-  const warnings = summary ? job?.warnings || [] : []
   const playable = useMemo(() => {
     if (!xml) return null
     return sheetFromMusicXml(xml, (file?.name || '').replace(/\.pdf$/i, ''))
   }, [file?.name, xml])
+  const warnings = useMemo(() => {
+    const seen = new Set()
+    return [...(job?.warnings || []), ...(playable?.warnings || [])].filter((warning) => {
+      const text = String(warning || '').trim()
+      if (!text || seen.has(text)) return false
+      seen.add(text)
+      return true
+    })
+  }, [job?.warnings, playable?.warnings])
+  const needsWarningAck = warnings.length > 0
+  const canApplyPlayable = Boolean(playable?.text) && (!needsWarningAck || warningsAcknowledged)
 
   return (
     <div className="omr-overlay">
@@ -528,13 +540,25 @@ export default function OmrConverter({ onClose, onOpen, onSave }) {
               )}
 
               {warnings.length > 0 ? (
-                <div className="omr-warnings">
+                <div className="omr-warnings" role="alert">
                   <strong>Review before use</strong>
+                  <p className="omr-detail">
+                    OMR can misread notes, rhythms, voices, or lyrics. Check warnings and the
+                    original score before using this result.
+                  </p>
                   <ul>
                     {warnings.map((warning) => (
                       <li key={warning}>{warning}</li>
                     ))}
                   </ul>
+                  <label className="omr-ack">
+                    <input
+                      type="checkbox"
+                      checked={warningsAcknowledged}
+                      onChange={(event) => setWarningsAcknowledged(event.target.checked)}
+                    />
+                    <span>I reviewed these warnings and understand recognition may be wrong.</span>
+                  </label>
                 </div>
               ) : (
                 <p className="omr-detail">No structural warnings were found.</p>
@@ -550,13 +574,19 @@ export default function OmrConverter({ onClose, onOpen, onSave }) {
                   <button
                     type="button"
                     className="btn btn-primary"
-                    onClick={() => onOpen(playable)}
+                    onClick={() => onOpen({ ...playable, warnings })}
+                    disabled={!canApplyPlayable}
                   >
                     Open in player
                   </button>
                 )}
                 {playable?.text && onSave && (
-                  <button type="button" className="btn" onClick={() => onSave(playable)}>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => onSave({ ...playable, warnings })}
+                    disabled={!canApplyPlayable}
+                  >
                     Save &amp; open
                   </button>
                 )}
@@ -571,6 +601,9 @@ export default function OmrConverter({ onClose, onOpen, onSave }) {
                   Convert another PDF
                 </button>
               </div>
+              {needsWarningAck && !warningsAcknowledged && playable?.text && (
+                <p className="omr-detail">Review and acknowledge warnings before opening.</p>
+              )}
 
               <details className="omr-preview">
                 <summary>MusicXML preview</summary>

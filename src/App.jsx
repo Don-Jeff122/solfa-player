@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import AppHeader from './components/AppHeader.jsx'
 import Controls from './components/Controls.jsx'
 import LibraryDrawer from './components/LibraryDrawer.jsx'
@@ -111,9 +111,9 @@ function wavFilename(key, parts, allSelected, voice) {
 }
 
 function saveDropMessage(saved, result, prefix) {
-  if (!result?.dropped) return `${prefix} “${saved.name}”.`
+  if (!result?.dropped) return `${prefix} â€œ${saved.name}â€.`
   const oldest = result.evicted?.[result.evicted.length - 1]?.name
-  return `${prefix} “${saved.name}”. Library is full: removed “${oldest || 'the oldest sheet'}”. Export or delete a sheet to keep more.`
+  return `${prefix} â€œ${saved.name}â€. Library is full: removed â€œ${oldest || 'the oldest sheet'}â€. Export or delete a sheet to keep more.`
 }
 
 export default function App() {
@@ -154,7 +154,7 @@ export default function App() {
     if (!initialDraft) return null
     if (activeSheet) {
       return initialDraft.text === activeSheet.text
-        ? `Reopened “${activeSheet.name}”.`
+        ? `Reopened â€œ${activeSheet.name}â€.`
         : 'Restored your last draft.'
     }
     return initialDraft.text !== DEFAULT_TEXT ? 'Restored your last draft.' : null
@@ -1235,7 +1235,7 @@ export default function App() {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: effectiveName,
         artist: 'Solfa Piano',
-        album: meterLabel ? `${key} major · ${meterLabel}` : `${key} major`,
+        album: meterLabel ? `${key} major Â· ${meterLabel}` : `${key} major`,
         artwork: mediaArtwork(),
       })
     } catch {
@@ -1433,7 +1433,7 @@ export default function App() {
           savedAt: sheet.savedAt,
           settings: sheet.settings,
         },
-        message: `Loaded “${sheet.name}”.`,
+        message: `Loaded â€œ${sheet.name}â€.`,
       })
       nextFrame(() => {
         const editor = textareaRef.current
@@ -1479,7 +1479,7 @@ export default function App() {
         savedAt: undoDelete.sheet.savedAt,
       })
     }
-    setSavedMsg(`Restored “${undoDelete.sheet.name}”.`)
+    setSavedMsg(`Restored â€œ${undoDelete.sheet.name}â€.`)
     setUndoDelete(null)
   }
 
@@ -1572,6 +1572,8 @@ export default function App() {
   const applyOmrSheet = (sheet, { save = false } = {}) => {
     requestReplace(() => {
       const settings = currentSettings
+      const warningCount = Array.isArray(sheet.warnings) ? sheet.warnings.length : 0
+      const warningNote = warningCount > 0 ? ` Review ${warningCount} OMR warning${warningCount === 1 ? '' : 's'}.` : ''
       if (save) {
         const name = uniqueSheetName(sheet.name || sheetHint, sheets)
         const result = saveSheet({ name, text: sheet.text, settings })
@@ -1593,7 +1595,7 @@ export default function App() {
             savedAt: result.saved.savedAt,
             settings: result.saved.settings,
           },
-          message: saveDropMessage(result.saved, result, 'Saved and opened'),
+          message: `${saveDropMessage(result.saved, result, 'Saved and opened')}${warningNote}`,
         })
         return
       }
@@ -1603,7 +1605,7 @@ export default function App() {
         name: sheet.name || sheetHint,
         settings,
         active: null,
-        message: `Opened “${sheet.name || sheetHint}” in the player.`,
+        message: `Opened "${sheet.name || sheetHint}" in the player.${warningNote}`,
       })
     })
   }
@@ -1784,7 +1786,7 @@ export default function App() {
           />
           {parsed.ok ? (
             <p className="meta-line">
-              {totalNotes} notes · {totalBeats} beats · key {key} major · playing{' '}
+              {totalNotes} notes Â· {totalBeats} beats Â· key {key} major Â· playing{' '}
               {partLabel}
             </p>
           ) : (
@@ -1825,7 +1827,7 @@ export default function App() {
               <h2>{playerTitle}</h2>
               <p className="player-meta">
                 {key} major
-                {meterLabel ? ` · ${meterLabel}` : ''} · {totalNotes} notes · {partLabel}
+                {meterLabel ? ` Â· ${meterLabel}` : ''} Â· {totalNotes} notes Â· {partLabel}
               </p>
             </div>
             <span className={`save-status ${saveStatus.tone}`}>{saveStatus.label}</span>
@@ -1915,9 +1917,9 @@ export default function App() {
               </span>
             )}
             {!audioError && error && <span className="status-error">{error}</span>}
-            {!error && rendering && <span className="status-busy">Rendering audio…</span>}
+            {!error && rendering && <span className="status-busy">Rendering audioâ€¦</span>}
             {!audioError && !error && bgStatus === 'preparing' && (
-              <span className="status-busy">Preparing audio…</span>
+              <span className="status-busy">Preparing audioâ€¦</span>
             )}
             {!audioError && !error && !liveFallback && bgStatus === 'error' && (
               <span className="status-error">
@@ -1938,13 +1940,13 @@ export default function App() {
               )}
             {!error && !rendering && wavUrl && (
               <span className="status-ok">
-                Recording ready. Use “Download” to save the WAV.
+                Recording ready. Use â€œDownloadâ€ to save the WAV.
               </span>
             )}
             {debugAudio && liveFallback && audioStats && (
               <span className="status-busy">
-                audio: {audioStats.scheduled} scheduled · {audioStats.droppedLate} dropped late ·{' '}
-                {audioStats.skipped} skipped · {audioStats.trimmed} trimmed · {audioStats.nodes}{' '}
+                audio: {audioStats.scheduled} scheduled Â· {audioStats.droppedLate} dropped late Â·{' '}
+                {audioStats.skipped} skipped Â· {audioStats.trimmed} trimmed Â· {audioStats.nodes}{' '}
                 live nodes
               </span>
             )}
@@ -1998,7 +2000,7 @@ export default function App() {
       <MobileTransport
         visible={mobileDockVisible}
         title={playerTitle}
-        subtitle={`Solfa Piano · ${key} major${meterLabel ? ` · ${meterLabel}` : ''}`}
+        subtitle={`Solfa Piano Â· ${key} major${meterLabel ? ` Â· ${meterLabel}` : ''}`}
         canPlay={canPlay}
         isPlaying={isPlaying}
         isPaused={isPaused}
@@ -2062,3 +2064,7 @@ export default function App() {
     </div>
   )
 }
+
+
+
+
