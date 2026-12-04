@@ -2383,14 +2383,15 @@ user-select: none;
     width: min(560px, calc(100% - 24px));
     flex-direction: column;
     padding: 10px 12px 11px;
-    border: 1px solid rgba(151, 170, 220, 0.18);
+    border: 1px solid var(--line);
     border-radius: 20px;
-    background: linear-gradient(180deg, rgba(23, 35, 68, 0.98), rgba(10, 16, 32, 0.98));
+    background: linear-gradient(180deg, var(--panel), var(--bg-0));
     box-shadow:
-      0 20px 46px rgba(0, 0, 0, 0.55),
-      0 4px 14px rgba(0, 0, 0, 0.3),
-      inset 0 1px 0 rgba(255, 255, 255, 0.07);
+      0 20px 46px rgba(0, 0, 0, 0.45),
+      0 4px 14px rgba(0, 0, 0, 0.25),
+      inset 0 1px 0 var(--surface-raise);
     backdrop-filter: blur(14px);
+    color: var(--text);
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
@@ -2480,7 +2481,7 @@ user-select: none;
     background-image: linear-gradient(
       90deg,
       var(--accent) var(--fill, 50%),
-      #223055 var(--fill, 50%)
+      var(--score-track) var(--fill, 50%)
     );
     background-repeat: no-repeat;
     background-position: center;
@@ -2522,9 +2523,9 @@ user-select: none;
     align-items: center;
     justify-content: center;
     padding: 0;
-    border: 1px solid rgba(151, 170, 220, 0.2);
+    border: 1px solid var(--line);
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.035);
+    background: var(--surface-raise);
     color: var(--muted);
     cursor: pointer;
     transition:
@@ -2536,8 +2537,8 @@ user-select: none;
   }
 
   .mobile-transport-control:hover:not(:disabled) {
-    border-color: rgba(151, 170, 220, 0.35);
-    background: rgba(255, 255, 255, 0.07);
+    border-color: var(--field-edge-strong);
+    background: var(--surface-raise-hover);
     color: var(--text);
   }
 
@@ -2553,20 +2554,20 @@ user-select: none;
   .mobile-transport-control-primary {
     width: 48px;
     height: 48px;
-    border: 0;
-    background: linear-gradient(145deg, #ffd36f, #eaa61d);
-    color: #251a03;
+    border: 1px solid var(--accent);
+    background: var(--accent-fill);
+    color: var(--accent-fill-text);
     box-shadow:
-      0 8px 20px rgba(245, 185, 66, 0.28),
-      inset 0 1px 0 rgba(255, 255, 255, 0.5);
+      0 8px 20px rgba(245, 185, 66, 0.2),
+      inset 0 1px 0 rgba(255, 255, 255, 0.35);
   }
 
   .mobile-transport-control-primary:hover:not(:disabled) {
-    background: linear-gradient(145deg, #ffdc88, #f2b52e);
-    color: #251a03;
+    background: var(--accent-fill-hover);
+    color: var(--accent-fill-text);
     box-shadow:
-      0 10px 24px rgba(245, 185, 66, 0.34),
-      inset 0 1px 0 rgba(255, 255, 255, 0.55);
+      0 10px 24px rgba(245, 185, 66, 0.28),
+      inset 0 1px 0 rgba(255, 255, 255, 0.4);
   }
 
   .mobile-transport-control:disabled {
@@ -2597,8 +2598,8 @@ user-select: none;
   .mobile-transport-spinner {
     width: 20px;
     height: 20px;
-    border: 2px solid rgba(37, 26, 3, 0.25);
-    border-top-color: #251a03;
+    border: 2px solid color-mix(in srgb, var(--accent-fill-text) 25%, transparent);
+    border-top-color: var(--accent-fill-text);
     border-radius: 50%;
     animation: spin 0.85s linear infinite;
   }
@@ -2646,10 +2647,10 @@ user-select: none;
     justify-content: center;
     gap: 6px;
     padding: 0 12px;
-    border: 1px solid rgba(76, 201, 240, 0.24);
+    border: 1px solid var(--line);
     border-radius: 999px;
-    background: rgba(76, 201, 240, 0.08);
-    color: #bfe9fb;
+    background: var(--surface-raise);
+    color: var(--muted-strong);
     font-size: 10px;
     font-weight: 700;
     letter-spacing: 0.8px;
@@ -2660,8 +2661,8 @@ user-select: none;
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: #4cc9f0;
-    box-shadow: 0 0 0 4px rgba(76, 201, 240, 0.12);
+    background: var(--accent);
+    box-shadow: 0 0 0 4px var(--accent-soft);
     animation: mobile-live-pulse 1.8s ease-in-out infinite;
   }
 }
@@ -2703,11 +2704,11 @@ user-select: none;
   0%,
   100% {
     opacity: 1;
-    box-shadow: 0 0 0 3px rgba(76, 201, 240, 0.1);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
   }
   50% {
     opacity: 0.55;
-    box-shadow: 0 0 0 5px rgba(76, 201, 240, 0.04);
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 8%, transparent);
   }
 }
 

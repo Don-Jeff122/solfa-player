@@ -220,7 +220,7 @@ function voiceName(partName, voice, totalVoices, genericPart) {
   return `${base} ${voice}`
 }
 
-function normalizeMeasure(notes, targetBeats, measureNumber) {
+function normalizeMeasure(notes, targetBeats, measureNumber, partName = 'Part', warnings = []) {
   const sorted = [...notes].sort((a, b) => (a.onset ?? 0) - (b.onset ?? 0))
   const placed = []
   let cursor = 0
@@ -249,24 +249,13 @@ function normalizeMeasure(notes, targetBeats, measureNumber) {
 
   let total = cursor
   if (targetBeats && total > targetBeats + 1e-6) {
-    const candidates = placed.filter((note) => !note.rest && note.duration > 0)
-    const excess = total - targetBeats
-    if (candidates.length) {
-      const longest = candidates.reduce((a, b) => (b.duration > a.duration ? b : a))
-      if (longest.duration - excess >= 0.125) longest.duration -= excess
-      else {
-        const factor = targetBeats / total
-        placed.forEach((note) => {
-          note.duration *= factor
-        })
-      }
-      total = targetBeats
-      let at = 0
-      for (const note of placed) {
-        note.onset = at
-        at += note.duration
-      }
-    }
+    warnings.push(
+      `${partName}, measure ${measureNumber}: ${total} beats found but time signature expects ${targetBeats}.`
+    )
+  } else if (targetBeats && total < targetBeats - 1e-6) {
+    warnings.push(
+      `${partName}, measure ${measureNumber}: ${total} beats found but time signature expects ${targetBeats}.`
+    )
   }
 
   if (!placed.length) return placed
@@ -294,6 +283,71 @@ function averageMidi(part) {
     .filter((note) => !note.rest && note.pitch)
   if (!notes.length) return 0
   return notes.reduce((sum, note) => sum + (pitchMidi(note.pitch) || 0), 0) / notes.length
+}
+
+function satbRole(name) {
+  const lower = String(name || '').toLowerCase()
+  const index = SATB_ORDER.findIndex((role) => lower.startsWith(role))
+  return index >= 0 ? index : -1
+}
+
+function satbChunkMapping(chunk) {
+  if (chunk.length !== 4) return null
+  const byName = chunk.map((part) => satbRole(part.name))
+  if (byName.every((index) => index >= 0) && new Set(byName).size === 4) {
+    const ordered = Array(4)
+    chunk.forEach((part, index) => {
+      ordered[byName[index]] = part
+    })
+    return { ordered, by: 'name' }
+  }
+  if (chunk.every((part) => isGenericName(part.name) || /voice/i.test(part.name))) {
+    const ordered = [...chunk].sort((a, b) => averageMidi(b) - averageMidi(a))
+    return { ordered, by: 'range' }
+  }
+  return null
+}
+
+function mergeRepeatedSatbParts(parts, warnings) {
+  if (parts.length < 8 || parts.length % 4 !== 0) return parts
+  const chunks = []
+  for (let i = 0; i < parts.length; i += 4) chunks.push(parts.slice(i, i + 4))
+  const mappings = chunks.map(satbChunkMapping)
+  if (mappings.some((mapping) => !mapping)) return parts
+  const namedGroups = mappings.filter((mapping) => mapping.by === 'name').length
+  const rangeGroups = mappings.filter((mapping) => mapping.by === 'range').length
+  if (namedGroups !== mappings.length && rangeGroups !== mappings.length) return parts
+
+  const merged = SATB_NAME.map((name, role) => ({
+    ...mappings[0].ordered[role],
+    name,
+    measures: [],
+    notes: [],
+  }))
+
+  mappings.forEach((mapping, groupIndex) => {
+    mapping.ordered.forEach((part, role) => {
+      const target = merged[role]
+      const offset = target.measures.length
+      part.measures.forEach((measure, measureIndex) => {
+        const number = String(offset + measureIndex + 1)
+        const notes = measure.notes.map((note) => ({ ...note, measure: number }))
+        target.measures.push({ ...measure, number, notes })
+      })
+    })
+    if (groupIndex > 0) {
+      // no-op marker for clarity
+    }
+  })
+
+  merged.forEach((part) => {
+    part.notes = part.measures.flatMap((measure) => measure.notes)
+  })
+
+  warnings.push(
+    `Detected ${chunks.length} repeated 4-part groups and merged them into continuing Soprano, Alto, Tenor and Bass parts. Check page boundaries against the original score.`
+  )
+  return merged
 }
 
 function assignSatbNames(parts, warnings) {
@@ -406,9 +460,21 @@ export function parseMusicXml(text) {
 
       const number = measureNode.attrs?.number || String(measureIndex + 1)
       const measureNotes = new Map()
-      const measureOnsets = new Map()
+      let cursor = 0
+      const lastOnset = new Map()
 
-      for (const noteNode of children(measureNode, 'note')) {
+      for (const node of measureNode.children || []) {
+        const nodeName = String(node?.name || '').split(':').pop()
+        if (nodeName === 'backup' || nodeName === 'forward') {
+          const amount = Number(childText(node, 'duration'))
+          if (Number.isFinite(amount) && amount > 0) {
+            const beats = amount / (divisions > 0 ? divisions : 1)
+            cursor = nodeName === 'backup' ? Math.max(0, cursor - beats) : cursor + beats
+          }
+          continue
+        }
+        if (nodeName !== 'note') continue
+        const noteNode = node
         if (hasChild(noteNode, 'grace')) continue
         const voice = childText(noteNode, 'voice') || '1'
         const staff = childText(noteNode, 'staff') || '1'
@@ -426,8 +492,11 @@ export function parseMusicXml(text) {
           continue
         }
         const chord = hasChild(noteNode, 'chord')
-        const onset = measureOnsets.get(voiceKey) || 0
-        if (!chord) measureOnsets.set(voiceKey, onset + duration)
+        const onset = chord ? (lastOnset.get(voiceKey) ?? cursor) : cursor
+        if (!chord) {
+          lastOnset.set(voiceKey, onset)
+          cursor += duration
+        }
         const rest = hasChild(noteNode, 'rest')
         const pitch = rest ? null : normalizePitch(child(noteNode, 'pitch'))
         if (!rest && !pitch) {
@@ -494,7 +563,13 @@ export function parseMusicXml(text) {
       const measures = measureMeta.map((meta, index) => ({
         number: meta.number,
         beats: meta.beats,
-        notes: normalizeMeasure(measureNotes[index] || [], meta.beats, meta.number),
+        notes: normalizeMeasure(
+          measureNotes[index] || [],
+          meta.beats,
+          meta.number,
+          inferredVoiceNames.get(voiceKey) || voiceName(partName, meta.voice, voices.size, genericPart),
+          warnings
+        ),
       }))
       const notes = measures.flatMap((measure) => measure.notes)
       if (!notes.length) continue
@@ -523,7 +598,8 @@ export function parseMusicXml(text) {
     warnings.push('The score changes time signature; the first time signature was used.')
   }
 
-  const ordered = assignSatbNames(parts, warnings)
+  const merged = mergeRepeatedSatbParts(parts, warnings)
+  const ordered = assignSatbNames(merged, warnings)
   return {
     title,
     composer,
