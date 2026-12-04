@@ -1,4 +1,4 @@
-import PlayerTransport from './PlayerTransport.jsx'
+﻿import PlayerTransport from './PlayerTransport.jsx'
 import PracticeBar from './PracticeBar.jsx'
 
 export default function Controls({
@@ -33,6 +33,7 @@ export default function Controls({
   onRecord,
   wavUrl,
   wavName,
+  onExportMidi,
 }) {
   return (
     <div className="player-controls">
@@ -55,6 +56,7 @@ export default function Controls({
         rendering={rendering}
         wavUrl={wavUrl}
         wavName={wavName}
+        onExportMidi={onExportMidi}
       />
       <PracticeBar
         mediaPlayback={mediaPlayback}
@@ -76,3 +78,4 @@ export default function Controls({
     </div>
   )
 }
+

@@ -1,31 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { combineGeminiPagesForCopy } from '../../lib/scan/geminiResults.js'
-
-async function copyToClipboard(text) {
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text)
-      return true
-    } catch {
-      /* Fall through to the textarea copy path. */
-    }
-  }
-  const area = document.createElement('textarea')
-  area.value = text
-  area.setAttribute('readonly', '')
-  area.style.position = 'fixed'
-  area.style.opacity = '0'
-  document.body.appendChild(area)
-  area.select()
-  let ok = false
-  try {
-    ok = document.execCommand('copy')
-  } catch {
-    ok = false
-  }
-  area.remove()
-  return ok
-}
+import { copyToClipboard } from '../../lib/clipboard.js'
 
 function downloadText(text, name) {
   const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })

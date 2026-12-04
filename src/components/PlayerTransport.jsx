@@ -24,6 +24,7 @@ export default function PlayerTransport({
   rendering,
   wavUrl,
   wavName,
+  onExportMidi,
 }) {
   const total = duration > 0 ? duration : 0
   const shown = Math.min(Math.max(progress, 0), total)
@@ -125,6 +126,16 @@ export default function PlayerTransport({
           <Icon name="record" size={16} />
           {rendering ? 'Rendering…' : 'Record WAV'}
         </button>
+        <button
+          type="button"
+          className="btn btn-small btn-ghost"
+          onClick={onExportMidi}
+          disabled={!canRecord}
+          title="Download the current part as a MIDI file"
+        >
+          <Icon name="music" size={16} />
+          Download MIDI
+        </button>
         {wavUrl && (
           <a className="btn btn-small btn-ghost" href={wavUrl} download={wavName}>
             <Icon name="download" size={16} />
@@ -135,3 +146,5 @@ export default function PlayerTransport({
     </section>
   )
 }
+
+

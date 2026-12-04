@@ -4818,3 +4818,73 @@ body {
     animation: none;
   }
 }
+
+/* ---------- share / print ---------- */
+
+.share-sheet {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.share-sheet-status {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.print-header {
+  display: none;
+}
+
+@media print {
+  @page { size: A4 portrait; margin: 14mm; }
+  :root { color-scheme: light; }
+  body {
+    background: #fff !important;
+    color: #111 !important;
+  }
+  .app-header,
+  .input-card,
+  .transport-panel,
+  .practice-bar,
+  .piano-holder,
+  .player-settings,
+  .player-status,
+  .tip,
+  .mobile-transport,
+  .update-banner,
+  .count-in-badge,
+  .overlay,
+  .library-drawer-overlay,
+  .app-footer,
+  .share-sheet,
+  .head-actions,
+  .save-panel,
+  .card-head .eyebrow {
+    display: none !important;
+  }
+  .app, .layout, .card, .player-card, .score-rail, .score-rail-scroll, .score-lane, .score-lane-notes {
+    max-width: none !important;
+    width: auto !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    position: static !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #fff !important;
+    color: #111 !important;
+    box-shadow: none !important;
+    border: 0 !important;
+  }
+  .layout { display: block !important; }
+  .player-head { margin-bottom: 12px !important; }
+  .player-title h2, .player-meta, .score-lane-label, .chip, .bar-glyph { color: #111 !important; }
+  .score-lane { display: block !important; }
+  .score-lane-label { display: block !important; margin: 10px 0 4px !important; font-weight: 700; background: transparent !important; box-shadow: none !important; }
+  .score-lane-notes { display: flex !important; flex-wrap: wrap !important; gap: 4px 6px !important; }
+  .chip { border: 1px solid #bbb !important; background: #fff !important; transform: none !important; }
+  .chip.playing, .chip.active { background: #eee !important; }
+  .print-header { display: block !important; margin-bottom: 10px; }
+}

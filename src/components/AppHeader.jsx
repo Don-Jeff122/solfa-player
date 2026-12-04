@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+﻿import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 
 export default function AppHeader({
@@ -9,6 +9,7 @@ export default function AppHeader({
   geminiEnabled = false,
   onOpenOmr,
   onOpenScanner,
+  onPrint,
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef(null)
@@ -111,6 +112,15 @@ export default function AppHeader({
         <button
           type="button"
           className="nav-btn nav-btn-icon"
+          onClick={() => onPrint?.()}
+          aria-label="Print sheet"
+          title="Print sheet"
+        >
+          <Icon name="print" />
+        </button>
+        <button
+          type="button"
+          className="nav-btn nav-btn-icon"
           onClick={() => onOpenHelp?.()}
           aria-label="Open syntax help"
           title="Syntax help"
@@ -121,3 +131,4 @@ export default function AppHeader({
     </header>
   )
 }
+

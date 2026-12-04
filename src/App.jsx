@@ -21,6 +21,7 @@ import {
   sustainSeconds,
 } from './audio/voices.js'
 import { audioBufferToWavBlob } from './audio/wav.js'
+import { midiBlobFromSequences, midiFilename } from './lib/midi.js'
 import { parseSolfa } from './lib/parseSolfa.js'
 import {
   buildSequences,
@@ -47,6 +48,7 @@ import {
   normalizePracticeSettings,
   practiceSettingsFromState,
 } from './lib/practiceSettings.js'
+import ShareSheetButton from './components/ShareSheet.jsx'
 import { buildTimeline, timelineAt } from './lib/timeline.js'
 import {
   applyPwaUpdate,
@@ -620,6 +622,31 @@ export default function App() {
     [cancelCountIn, currentSettings, isPlaying, isPaused, stopPlayback]
   )
 
+
+  useEffect(() => {
+    let cancelled = false
+    const hash = typeof location !== 'undefined' ? location.hash : ''
+    if (!hash.startsWith('#share=')) return undefined
+    ;(async () => {
+      const { decodeShareHash, clearShareHash } = await import('./lib/shareLink.js')
+      const decoded = await decodeShareHash(hash)
+      if (cancelled) return
+      clearShareHash()
+      if (!decoded) return
+      if (!decoded.ok) {
+        setSavedMsg(decoded.error)
+        return
+      }
+      applyWorkspace({
+        text: decoded.text,
+        name: decoded.name,
+        settings: decoded.settings || currentSettings,
+        active: null,
+        message: 'Loaded shared sheet link.',
+      })
+    })()
+    return () => { cancelled = true }
+  }, [])
   // Keep the dropdowns in sync with the sheet (so the UI reflects parsed data)
   // and stop playback when the underlying sequence changes.
   useEffect(() => {
@@ -1278,6 +1305,23 @@ export default function App() {
     }
   }, [])
 
+  const handleExportMidi = () => {
+    if (!sequences || !sequences.length) return
+    try {
+      const blob = midiBlobFromSequences({ sequences, tempo, meter: result?.meter, title: effectiveName })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = midiFilename(key, activeParts, allSelected)
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 0)
+    } catch (err) {
+      console.error('MIDI export failed:', err)
+      setError('Could not export MIDI. Please try again.')
+    }
+  }
   const handleRecord = async () => {
     if (!sequences || !sequences.length || rendering) return
     setRendering(true)
@@ -1817,6 +1861,7 @@ export default function App() {
               setSavedMsg(null)
             }}
           />
+          <ShareSheetButton text={text} name={sheetName || sheetHint} settings={currentSettings} />
         </section>
 
         <section className="card player-card">
@@ -1875,6 +1920,7 @@ export default function App() {
             onRecord={handleRecord}
             wavUrl={wavUrl}
             wavName={wavName}
+              onExportMidi={handleExportMidi}
           />
           <div className="piano-holder">
             <Piano
@@ -2064,6 +2110,20 @@ export default function App() {
     </div>
   )
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

@@ -94,6 +94,19 @@ const paths = {
       <circle cx="8" cy="17" r="2" />
     </>
   ),
+  link: (
+    <>
+      <path d="M10 13a5 5 0 0 0 7.07 0l3.54-3.54a5 5 0 1 0-7.07-7.07L11.5 4.43" />
+      <path d="M14 11a5 5 0 0 0-7.07 0L3.39 14.54a5 5 0 1 0 7.07 7.07L12.5 19.57" />
+    </>
+  ),
+  print: (
+    <>
+      <path d="M6 9V3h12v6" />
+      <rect x="6" y="14" width="12" height="7" rx="1" />
+      <rect x="4" y="9" width="16" height="5" rx="2" />
+    </>
+  ),
 }
 
 export default function Icon({ name, size = 18, className = '', ...rest }) {
