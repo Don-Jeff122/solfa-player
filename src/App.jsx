@@ -1737,7 +1737,7 @@ export default function App() {
                   requestReplace(() => {
                     clearDraft()
                     applyWorkspace({
-                      text: DEFAULT_TEXT,
+                      text: '',
                       name: '',
                       settings: currentSettings,
                       active: null,
@@ -1746,7 +1746,7 @@ export default function App() {
                   })
                 }
               >
-                Reset example
+                New sheet
               </button>
             </div>
           </div>
