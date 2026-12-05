@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react'
+﻿import { useEffect, useRef, useState } from 'react'
 import { searchSheets } from '../lib/sheetStore.js'
+import Icon from './Icon.jsx'
 
 function whenSaved(timestamp) {
   if (!timestamp) return ''
@@ -42,17 +43,16 @@ export default function SavedSheets({
   storageInfo,
   activeId,
   undo,
+  onOpen,
   onLoad,
-  onPlay,
-  onPlayAll,
-  playingId,
-  playingStatus,
   onDelete,
   onUndoDelete,
   onRename,
   onDuplicate,
   onExport,
   onImport,
+  playingId,
+  playingStatus,
   embedded = false,
 }) {
   const [query, setQuery] = useState('')
@@ -60,14 +60,26 @@ export default function SavedSheets({
   const [editName, setEditName] = useState('')
   const [editError, setEditError] = useState('')
   const [feedback, setFeedback] = useState(null)
+  const [menuId, setMenuId] = useState(null)
   const importRef = useRef(null)
   const filtered = searchSheets(sheets, query)
+
+  useEffect(() => {
+    if (!menuId) return undefined
+    const close = (event) => {
+      if (event.target.closest?.('[data-sheet-menu]')) return
+      setMenuId(null)
+    }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [menuId])
 
   function startRename(sheet) {
     setEditingId(sheet.id)
     setEditName(sheet.name)
     setEditError('')
     setFeedback(null)
+    setMenuId(null)
   }
 
   function cancelRename() {
@@ -102,6 +114,7 @@ export default function SavedSheets({
       ? ` ${result.dropped} older sheet${result.dropped === 1 ? '' : 's'} dropped at the ${result.max || maxSheets} sheet limit.`
       : ''
     setFeedback({ tone: 'ok', text: `Copied as “${result.name}”.${dropped}` })
+    setMenuId(null)
   }
 
   function exportSheets() {
@@ -171,17 +184,6 @@ export default function SavedSheets({
             disabled={!sheets.length}
           />
         </label>
-        {onPlayAll && (
-          <button
-            type="button"
-            className="btn btn-small btn-primary"
-            onClick={() => onPlayAll(filtered)}
-            disabled={!filtered.length}
-            title="Play every sheet shown, in order"
-          >
-            Play all
-          </button>
-        )}
         <button
           type="button"
           className="btn btn-small"
@@ -223,8 +225,7 @@ export default function SavedSheets({
 
       {sheets.length === 0 ? (
         <p className="saved-empty">
-          No saved sheets yet. Save a sheet to keep it in this browser, or import a
-          backup.
+          No saved sheets yet. Save a sheet to keep it in this browser, or import a backup.
         </p>
       ) : filtered.length === 0 ? (
         <p className="saved-empty">No sheets match “{query.trim()}”.</p>
@@ -239,8 +240,10 @@ export default function SavedSheets({
                 ? 'Preparing'
                 : playingStatus === 'paused'
                   ? 'Paused'
-                  : 'Playing'
-            const meta = [saved, isActive ? 'Loaded' : '', isPlaying ? playingLabel : '']
+                  : playingStatus === 'error'
+                    ? 'Error'
+                    : 'Playing'
+            const meta = [saved, isActive ? 'In editor' : '', isPlaying ? playingLabel : '']
               .filter(Boolean)
               .join(' · ')
             if (editingId === sheet.id) {
@@ -288,68 +291,77 @@ export default function SavedSheets({
             }
             return (
               <li
-                className={`saved-item${isActive ? ' active' : ''}`}
+                className={`saved-item${isActive ? ' active' : ''}${isPlaying ? ' playing' : ''}`}
                 key={sheet.id}
                 aria-current={isActive ? 'true' : undefined}
               >
-                <div className="saved-copy">
-                  <span className="saved-name" title={sheet.name}>
-                    {sheet.name}
+                <button
+                  type="button"
+                  className="saved-open"
+                  onClick={() => onOpen?.(sheet, filtered)}
+                  aria-label={`Open ${sheet.name}`}
+                >
+                  <span className="saved-copy">
+                    <span className="saved-name" title={sheet.name}>
+                      {sheet.name}
+                    </span>
+                    {meta && <span className="saved-when">{meta}</span>}
                   </span>
-                  {meta && <span className="saved-when">{meta}</span>}
-                </div>
-                <div className="saved-actions">
-                  {onPlay && (
-                    <button
-                      type="button"
-                      className={`btn btn-small${isPlaying ? ' btn-playing' : ' btn-primary'}`}
-                      onClick={() => onPlay(sheet, filtered)}
-                      aria-label={`Play ${sheet.name}`}
-                      aria-pressed={isPlaying ? true : undefined}
-                    >
-                      {isPlaying ? (
-                        <>
-                          <span className="saved-playing-dot" aria-hidden="true" />
-                          {playingLabel}
-                        </>
-                      ) : (
-                        'Play'
-                      )}
-                    </button>
+                  {isPlaying && <span className="saved-playing-dot" aria-hidden="true" />}
+                </button>
+                <div className="saved-menu" data-sheet-menu>
+                  <button
+                    type="button"
+                    className="btn btn-small icon-btn saved-menu-btn"
+                    onClick={() => setMenuId((value) => (value === sheet.id ? null : sheet.id))}
+                    aria-label={`More actions for ${sheet.name}`}
+                    aria-haspopup="menu"
+                    aria-expanded={menuId === sheet.id}
+                  >
+                    <Icon name="more" size={18} />
+                  </button>
+                  {menuId === sheet.id && (
+                    <div className="saved-menu-popover" role="menu">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="saved-menu-item"
+                        onClick={() => {
+                          setMenuId(null)
+                          onLoad?.(sheet)
+                        }}
+                      >
+                        Load into editor
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="saved-menu-item"
+                        onClick={() => startRename(sheet)}
+                      >
+                        Rename
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="saved-menu-item"
+                        onClick={() => duplicate(sheet)}
+                      >
+                        Duplicate
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="saved-menu-item danger"
+                        onClick={() => {
+                          setMenuId(null)
+                          onDelete?.(sheet.id)
+                        }}
+                      >
+                        Delete
+                      </button>
+                    </div>
                   )}
-                  <button
-                    type="button"
-                    className="btn btn-small"
-                    onClick={() => onLoad(sheet)}
-                    aria-label={`Load ${sheet.name}`}
-                  >
-                    Load
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-small"
-                    onClick={() => startRename(sheet)}
-                    aria-label={`Rename ${sheet.name}`}
-                  >
-                    Rename
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-small"
-                    onClick={() => duplicate(sheet)}
-                    aria-label={`Duplicate ${sheet.name}`}
-                    title="Duplicate this sheet"
-                  >
-                    Copy
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-small btn-danger"
-                    onClick={() => onDelete(sheet.id)}
-                    aria-label={`Delete ${sheet.name}`}
-                  >
-                    Delete
-                  </button>
                 </div>
               </li>
             )

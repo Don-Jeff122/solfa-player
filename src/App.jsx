@@ -4,6 +4,7 @@ import Controls from './components/Controls.jsx'
 import LibraryDrawer from './components/LibraryDrawer.jsx'
 import MobileTransport from './components/MobileTransport.jsx'
 import NowPlayingBar from './components/NowPlayingBar.jsx'
+import LibraryNowPlaying from './components/LibraryNowPlaying.jsx'
 import OmrConverter from './components/OmrConverter.jsx'
 import Overlay from './components/Overlay.jsx'
 import Piano from './components/Piano.jsx'
@@ -43,6 +44,7 @@ import {
   restoreSheet,
   saveSheet,
   uniqueSheetName,
+  updateSheetSettings,
 } from './lib/sheetStore.js'
 import { clearDraft, loadDraft, saveDraft } from './lib/draftStore.js'
 import {
@@ -188,7 +190,13 @@ export default function App() {
 
   const [synth] = useState(() => new Synth())
   const stopEditorRef = useRef(null)
-  const library = useLibraryPlayer({ onRequestStop: () => stopEditorRef.current?.() })
+  const library = useLibraryPlayer({
+    onRequestStop: () => stopEditorRef.current?.(),
+    onPersistSettings: (id, settings) => {
+      const result = updateSheetSettings(id, settings)
+      if (result?.sheets) setSheets(result.sheets)
+    },
+  })
   const libraryActive = library.status !== 'idle'
   const handleRef = useRef(null)
   const textareaRef = useRef(null)
@@ -2061,9 +2069,9 @@ export default function App() {
         undo={undoDelete}
         playingId={library.track?.sheetId ?? null}
         playingStatus={library.status}
-        onPlay={(sheet, list) => library.start(list, sheet.id)}
-        onPlayAll={(list) => {
-          if (list?.length) library.start(list, list[0].id)
+        onOpen={(sheet, list) => {
+          library.start(list, sheet.id)
+          library.openPlayer()
         }}
         onLoad={(sheet) => {
           setLibraryOpen(false)
@@ -2127,7 +2135,7 @@ export default function App() {
         onClearLoop={clearLoop}
       />
       <NowPlayingBar
-        active={library.active}
+        active={library.active && !library.expanded}
         status={library.status}
         track={library.track}
         index={library.index}
@@ -2135,16 +2143,17 @@ export default function App() {
         position={library.position}
         duration={library.duration}
         error={library.error}
-        canNext={library.canNext}
-        canPrev={library.canPrev}
         audioRef={library.audioRef}
         audioHandlers={library.audioHandlers}
         onPlay={library.play}
         onPause={library.pause}
         onStop={library.stop}
-        onNext={library.next}
-        onPrev={library.prev}
-        onSeek={library.seek}
+        onOpen={library.openPlayer}
+      />
+      <LibraryNowPlaying
+        open={library.expanded}
+        player={library}
+        onClose={library.closePlayer}
       />
       <audio
         ref={audioRef}

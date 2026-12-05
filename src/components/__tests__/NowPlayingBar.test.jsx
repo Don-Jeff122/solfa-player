@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+﻿import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import NowPlayingBar from '../NowPlayingBar.jsx'
@@ -15,21 +15,17 @@ function renderBar(overrides = {}) {
       queueLength: 3,
       position: 30,
       duration: 60,
-      canNext: true,
-      canPrev: true,
       onPlay: () => {},
       onPause: () => {},
       onStop: () => {},
-      onNext: () => {},
-      onPrev: () => {},
-      onSeek: () => {},
+      onOpen: () => {},
       ...overrides,
     })
   )
 }
 
 describe('NowPlayingBar', () => {
-  it('renders the track, clock, queue position and transport', () => {
+  it('renders the mini player with open and transport actions', () => {
     const html = renderBar()
 
     expect(html).toContain('Library player')
@@ -37,34 +33,16 @@ describe('NowPlayingBar', () => {
     expect(html).toContain('C major · 4/4')
     expect(html).toContain('1 of 3')
     expect(html).toContain('0:30')
-    expect(html).toContain('1:00')
+    expect(html).toContain('aria-label="Open now playing"')
     expect(html).toContain('aria-label="Pause"')
-    expect(html).toContain('aria-label="Previous track"')
-    expect(html).toContain('aria-label="Next track"')
     expect(html).toContain('aria-label="Stop and close library player"')
-    expect(html).toContain('aria-label="Playback position"')
   })
 
-  it('shows a spinner while the track is being prepared', () => {
+  it('shows preparing state', () => {
     const html = renderBar({ status: 'preparing', position: 0 })
 
     expect(html).toContain('aria-label="Preparing audio"')
-    expect(html).toContain('aria-busy="true"')
     expect(html).toContain('Preparing audio…')
-  })
-
-  it('shows the finished state and disables Next on the last track', () => {
-    const html = renderBar({ status: 'ready', index: 2, canNext: false, position: 60 })
-
-    expect(html).toContain('Finished')
-    expect(html).toMatch(/<button[^>]*disabled[^>]*aria-label="Next track"/)
-  })
-
-  it('shows an error with an alert role', () => {
-    const html = renderBar({ status: 'error', error: 'This track could not be played.' })
-
-    expect(html).toContain('role="alert"')
-    expect(html).toContain('This track could not be played.')
   })
 
   it('renders only the hidden audio element when idle', () => {

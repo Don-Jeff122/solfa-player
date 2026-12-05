@@ -303,6 +303,21 @@ export function importLibrary(raw, store = defaultStorage()) {
   }
 }
 
+/** Update a sheet's saved practice settings without moving it. */
+export function updateSheetSettings(id, settings, store = defaultStorage()) {
+  const sheets = loadSheets(store)
+  const at = sheets.findIndex((sheet) => sheet.id === id)
+  if (at < 0) return { sheets, error: 'missing' }
+  const entry = { ...sheets[at], ...storedSettings(settings) }
+  const next = sheets.map((sheet, index) => (index === at ? entry : sheet))
+  try {
+    write(next, store)
+    return { sheets: next, sheet: entry }
+  } catch {
+    return { sheets, error: 'storage' }
+  }
+}
+
 /** Forget one sheet, leaving the rest alone. */
 export function deleteSheet(id, store = defaultStorage()) {
   const sheets = loadSheets(store)

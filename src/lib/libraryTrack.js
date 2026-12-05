@@ -49,6 +49,9 @@ export function sheetToTrack(sheet) {
     return { error: 'This sheet has no notes to play.' }
   }
 
+  const barsByPart = new Map()
+  for (const part of parts) barsByPart.set(part.name, part.bars)
+
   return {
     sheetId: sheet.id,
     title: sheet.name || 'Untitled sheet',
@@ -57,6 +60,8 @@ export function sheetToTrack(sheet) {
     meterLabel: meter ? `${meter.num}/${meter.den}` : '',
     settings,
     activeParts,
+    partNames,
+    barsByPart,
     sequences,
     totalBeats,
     timeline: buildTimeline(sequences, settings.tempo),

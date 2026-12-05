@@ -74,6 +74,14 @@ const paths = {
       <path d="M18 6L6 18" />
     </>
   ),
+  more: (
+    <>
+      <circle cx="12" cy="5" r="1.7" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="19" r="1.7" fill="currentColor" stroke="none" />
+    </>
+  ),
+  back: <path d="M15 18l-6-6 6-6" />,
   file: (
     <>
       <path d="M6 3h8l4 4v14H6z" />

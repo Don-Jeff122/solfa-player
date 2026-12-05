@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+﻿import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import SavedSheets from '../SavedSheets.jsx'
@@ -14,6 +14,7 @@ function renderLibrary(overrides = {}) {
       sheets,
       activeId: '1',
       undo: null,
+      onOpen: () => {},
       onLoad: () => {},
       onDelete: () => {},
       onUndoDelete: () => {},
@@ -27,17 +28,17 @@ function renderLibrary(overrides = {}) {
 }
 
 describe('SavedSheets', () => {
-  it('shows search, backup and sheet actions', () => {
+  it('renders clickable rows with a more-actions menu', () => {
     const html = renderLibrary()
 
     expect(html).toContain('Search names or notes')
     expect(html).toContain('Export')
     expect(html).toContain('Import')
     expect(html).toContain('Morning hymn')
-    expect(html).toContain('Loaded')
-    expect(html).toContain('Rename')
-    expect(html).toContain('Copy')
-    expect(html).toContain('Delete')
+    expect(html).toContain('In editor')
+    expect(html).toContain('aria-label="Open Morning hymn"')
+    expect(html).toContain('aria-label="More actions for Morning hymn"')
+    expect(html).not.toContain('Play all')
   })
 
   it('keeps import available for an empty library', () => {
@@ -75,17 +76,10 @@ describe('SavedSheets', () => {
     expect(html).toContain('The library is full (2 sheets)')
   })
 
-  it('offers play actions and marks the playing sheet', () => {
-    const html = renderLibrary({
-      onPlay: () => {},
-      onPlayAll: () => {},
-      playingId: '1',
-      playingStatus: 'playing',
-    })
+  it('marks the playing sheet in the list', () => {
+    const html = renderLibrary({ playingId: '1', playingStatus: 'playing' })
 
-    expect(html).toContain('Play all')
-    expect(html).toContain('aria-label="Play Morning hymn"')
-    expect(html).toContain('aria-label="Play Evening"')
     expect(html).toContain('Playing')
+    expect(html).toContain('saved-playing-dot')
   })
 })
