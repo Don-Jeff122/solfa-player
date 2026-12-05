@@ -74,4 +74,18 @@ describe('SavedSheets', () => {
 
     expect(html).toContain('The library is full (2 sheets)')
   })
+
+  it('offers play actions and marks the playing sheet', () => {
+    const html = renderLibrary({
+      onPlay: () => {},
+      onPlayAll: () => {},
+      playingId: '1',
+      playingStatus: 'playing',
+    })
+
+    expect(html).toContain('Play all')
+    expect(html).toContain('aria-label="Play Morning hymn"')
+    expect(html).toContain('aria-label="Play Evening"')
+    expect(html).toContain('Playing')
+  })
 })

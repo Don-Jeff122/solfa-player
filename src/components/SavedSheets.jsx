@@ -43,6 +43,10 @@ export default function SavedSheets({
   activeId,
   undo,
   onLoad,
+  onPlay,
+  onPlayAll,
+  playingId,
+  playingStatus,
   onDelete,
   onUndoDelete,
   onRename,
@@ -167,6 +171,17 @@ export default function SavedSheets({
             disabled={!sheets.length}
           />
         </label>
+        {onPlayAll && (
+          <button
+            type="button"
+            className="btn btn-small btn-primary"
+            onClick={() => onPlayAll(filtered)}
+            disabled={!filtered.length}
+            title="Play every sheet shown, in order"
+          >
+            Play all
+          </button>
+        )}
         <button
           type="button"
           className="btn btn-small"
@@ -217,8 +232,17 @@ export default function SavedSheets({
         <ul className="saved-list" aria-label="Saved sheets">
           {filtered.map((sheet) => {
             const isActive = sheet.id === activeId
+            const isPlaying = sheet.id === playingId
             const saved = whenSaved(sheet.savedAt)
-            const meta = isActive ? `${saved ? `${saved} · ` : ''}Loaded` : saved
+            const playingLabel =
+              playingStatus === 'preparing'
+                ? 'Preparing'
+                : playingStatus === 'paused'
+                  ? 'Paused'
+                  : 'Playing'
+            const meta = [saved, isActive ? 'Loaded' : '', isPlaying ? playingLabel : '']
+              .filter(Boolean)
+              .join(' · ')
             if (editingId === sheet.id) {
               return (
                 <li className={`saved-item editing${isActive ? ' active' : ''}`} key={sheet.id}>
@@ -275,6 +299,24 @@ export default function SavedSheets({
                   {meta && <span className="saved-when">{meta}</span>}
                 </div>
                 <div className="saved-actions">
+                  {onPlay && (
+                    <button
+                      type="button"
+                      className={`btn btn-small${isPlaying ? ' btn-playing' : ' btn-primary'}`}
+                      onClick={() => onPlay(sheet, filtered)}
+                      aria-label={`Play ${sheet.name}`}
+                      aria-pressed={isPlaying ? true : undefined}
+                    >
+                      {isPlaying ? (
+                        <>
+                          <span className="saved-playing-dot" aria-hidden="true" />
+                          {playingLabel}
+                        </>
+                      ) : (
+                        'Play'
+                      )}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn btn-small"

@@ -3,6 +3,7 @@ import AppHeader from './components/AppHeader.jsx'
 import Controls from './components/Controls.jsx'
 import LibraryDrawer from './components/LibraryDrawer.jsx'
 import MobileTransport from './components/MobileTransport.jsx'
+import NowPlayingBar from './components/NowPlayingBar.jsx'
 import OmrConverter from './components/OmrConverter.jsx'
 import Overlay from './components/Overlay.jsx'
 import Piano from './components/Piano.jsx'
@@ -50,6 +51,7 @@ import {
 } from './lib/practiceSettings.js'
 import ShareSheetButton from './components/ShareSheet.jsx'
 import { buildTimeline, timelineAt } from './lib/timeline.js'
+import useLibraryPlayer from './hooks/useLibraryPlayer.js'
 import {
   applyPwaUpdate,
   installPwaUpdateHandlers,
@@ -185,6 +187,9 @@ export default function App() {
   const ring = sustainSeconds(sustain)
 
   const [synth] = useState(() => new Synth())
+  const stopEditorRef = useRef(null)
+  const library = useLibraryPlayer({ onRequestStop: () => stopEditorRef.current?.() })
+  const libraryActive = library.status !== 'idle'
   const handleRef = useRef(null)
   const textareaRef = useRef(null)
   const tapTimerRef = useRef(null)
@@ -561,6 +566,9 @@ export default function App() {
     setPosition(0)
     resetUi()
   }, [cancelCountIn, resetUi])
+  useEffect(() => {
+    stopEditorRef.current = stopPlayback
+  }, [stopPlayback])
 
   const currentSettings = useMemo(
     () =>
@@ -1156,6 +1164,7 @@ export default function App() {
   }, [bgStatus, cancelCountIn])
 
   const handlePlay = () => {
+    library.stop()
     if (isPaused && bgStatus !== 'error' && bgCacheRef.current?.key === backgroundKey) {
       resumeBackground()
       return
@@ -1177,21 +1186,24 @@ export default function App() {
     prepareBackground()
   }
 
-  mediaActionsRef.current = {
-    play: handlePlay,
-    pause: pauseBackground,
-    stop: stopPlayback,
-    seek: seekBackground,
-    seekBy: (delta) => seekBackground((audioRef.current?.currentTime || 0) + delta),
-  }
+  mediaActionsRef.current = libraryActive
+    ? library.mediaActions
+    : {
+        play: handlePlay,
+        pause: pauseBackground,
+        stop: stopPlayback,
+        seek: seekBackground,
+        seekBy: (delta) => seekBackground((audioRef.current?.currentTime || 0) + delta),
+      }
 
   useEffect(() => {
     const audio = audioRef.current
     if (audio) audio.loop = repeat && !loopRange
   }, [loopRange, repeat])
 
-  // Prepare ahead of time, but never while the editor is focused or a track is
-  // already playing: typing should not start a series of expensive renders.
+  // Prepare ahead of time, but never while the editor is focused, a track is
+  // already playing, or the library player owns audio: typing should not start
+  // a series of expensive renders.
   useEffect(() => {
     const cached = bgCacheRef.current
     if (cached?.key === backgroundKey) {
@@ -1200,6 +1212,7 @@ export default function App() {
       return
     }
     if (
+      libraryActive ||
       isPlaying ||
       isPaused ||
       rendering ||
@@ -1215,6 +1228,7 @@ export default function App() {
     const timer = setTimeout(prepareBackground, 400)
     return () => clearTimeout(timer)
   }, [
+    libraryActive,
     backgroundKey,
     isPlaying,
     isPaused,
@@ -1255,20 +1269,27 @@ export default function App() {
     return () => cancelFrame(frame)
   }, [isPlaying, liveFallback, syncTimelineUi])
 
+  const mediaTitle = libraryActive ? library.track?.title || 'Library track' : effectiveName
+  const mediaAlbum = libraryActive
+    ? `${library.track?.key || key} major${library.track?.meterLabel ? ` · ${library.track.meterLabel}` : ''}`
+    : meterLabel
+      ? `${key} major · ${meterLabel}`
+      : `${key} major`
+
   useEffect(() => {
     if (typeof navigator === 'undefined' || !navigator.mediaSession) return
     if (typeof MediaMetadata === 'undefined') return
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: effectiveName,
+        title: mediaTitle,
         artist: 'Solfa Piano',
-        album: meterLabel ? `${key} major Â· ${meterLabel}` : `${key} major`,
+        album: mediaAlbum,
         artwork: mediaArtwork(),
       })
     } catch {
       /* metadata is optional */
     }
-  }, [effectiveName, key, meterLabel])
+  }, [mediaTitle, mediaAlbum])
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !navigator.mediaSession) return
@@ -1286,6 +1307,8 @@ export default function App() {
       seekto: (details) => {
         if (details?.seekTime != null) mediaActionsRef.current.seek?.(details.seekTime)
       },
+      nexttrack: () => mediaActionsRef.current.next?.(),
+      previoustrack: () => mediaActionsRef.current.prev?.(),
     }
     for (const [action, handler] of Object.entries(handlers)) {
       try {
@@ -1304,6 +1327,19 @@ export default function App() {
       }
     }
   }, [])
+
+  useEffect(() => {
+    if (!libraryActive) return
+    if (typeof navigator === 'undefined' || !navigator.mediaSession?.setPositionState) return
+    const total = library.duration
+    if (!Number.isFinite(total) || total <= 0) return
+    const at = Math.min(Math.max(library.position, 0), Math.max(total - 0.01, 0))
+    try {
+      navigator.mediaSession.setPositionState({ duration: total, playbackRate: 1, position: at })
+    } catch {
+      /* some browsers reject position updates */
+    }
+  }, [libraryActive, library.duration, library.position])
 
   const handleExportMidi = () => {
     if (!sequences || !sequences.length) return
@@ -1494,6 +1530,7 @@ export default function App() {
     const index = sheets.findIndex((sheet) => sheet.id === id)
     const sheet = index >= 0 ? sheets[index] : null
     if (!sheet) return
+    if (library.track?.sheetId === id) library.stop()
     const next = deleteSheet(id)
     if (next.length === sheets.length) {
       setSavedMsg('Could not delete this sheet. This browser is blocking storage.')
@@ -1656,6 +1693,11 @@ export default function App() {
 
   shortcutActionsRef.current = {
     playPause: () => {
+      if (libraryActive) {
+        if (library.status === 'playing') library.pause()
+        else library.play()
+        return
+      }
       if (isPlaying && !isPaused) pauseBackground()
       else handlePlay()
     },
@@ -1720,7 +1762,11 @@ export default function App() {
       : `${activeParts.length} parts`
 
   return (
-    <div className={`app${mobileDockVisible ? ' has-mobile-dock' : ''}`}>
+    <div
+      className={`app${mobileDockVisible ? ' has-mobile-dock' : ''}${
+        libraryActive ? ' has-library-player' : ''
+      }`}
+    >
       {updateReady && (
         <div className="update-banner" role="status">
           <span>A new version is ready. Reload when you are finished playing.</span>
@@ -2013,6 +2059,12 @@ export default function App() {
         storageInfo={storageInfo}
         activeId={activeId}
         undo={undoDelete}
+        playingId={library.track?.sheetId ?? null}
+        playingStatus={library.status}
+        onPlay={(sheet, list) => library.start(list, sheet.id)}
+        onPlayAll={(list) => {
+          if (list?.length) library.start(list, list[0].id)
+        }}
         onLoad={(sheet) => {
           setLibraryOpen(false)
           handleLoadSheet(sheet)
@@ -2044,7 +2096,7 @@ export default function App() {
         />
       )}
       <MobileTransport
-        visible={mobileDockVisible}
+        visible={mobileDockVisible && !libraryActive}
         title={playerTitle}
         subtitle={`Solfa Piano Â· ${key} major${meterLabel ? ` Â· ${meterLabel}` : ''}`}
         canPlay={canPlay}
@@ -2073,6 +2125,26 @@ export default function App() {
         onSetLoopStart={setLoopStartAtPlayhead}
         onSetLoopEnd={setLoopEndAtPlayhead}
         onClearLoop={clearLoop}
+      />
+      <NowPlayingBar
+        active={library.active}
+        status={library.status}
+        track={library.track}
+        index={library.index}
+        queueLength={library.queueLength}
+        position={library.position}
+        duration={library.duration}
+        error={library.error}
+        canNext={library.canNext}
+        canPrev={library.canPrev}
+        audioRef={library.audioRef}
+        audioHandlers={library.audioHandlers}
+        onPlay={library.play}
+        onPause={library.pause}
+        onStop={library.stop}
+        onNext={library.next}
+        onPrev={library.prev}
+        onSeek={library.seek}
       />
       <audio
         ref={audioRef}

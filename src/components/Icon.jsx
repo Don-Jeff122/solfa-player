@@ -7,6 +7,18 @@ const paths = {
     </>
   ),
   stop: <rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none" />,
+  prev: (
+    <>
+      <path d="M18 5v14L8 12z" fill="currentColor" stroke="none" />
+      <rect x="5" y="5" width="2.5" height="14" rx="1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  next: (
+    <>
+      <path d="M6 5v14l10-7z" fill="currentColor" stroke="none" />
+      <rect x="16.5" y="5" width="2.5" height="14" rx="1" fill="currentColor" stroke="none" />
+    </>
+  ),
   repeat: (
     <>
       <path d="M17 2l4 4-4 4" />
