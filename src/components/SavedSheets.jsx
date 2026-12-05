@@ -1,4 +1,5 @@
 ﻿import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { searchSheets } from '../lib/sheetStore.js'
 import Icon from './Icon.jsx'
 
@@ -61,17 +62,35 @@ export default function SavedSheets({
   const [editError, setEditError] = useState('')
   const [feedback, setFeedback] = useState(null)
   const [menuId, setMenuId] = useState(null)
+  const [menuAnchor, setMenuAnchor] = useState(null)
   const importRef = useRef(null)
   const filtered = searchSheets(sheets, query)
 
   useEffect(() => {
     if (!menuId) return undefined
     const close = (event) => {
-      if (event.target.closest?.('[data-sheet-menu]')) return
+      if (event.target.closest?.('[data-sheet-menu]') || event.target.closest?.('[data-sheet-menu-popover]')) return
       setMenuId(null)
+      setMenuAnchor(null)
+    }
+    const reposition = () => {
+      const btn = document.querySelector(`[data-sheet-menu-btn="${menuId}"]`)
+      if (!btn) {
+        setMenuId(null)
+        setMenuAnchor(null)
+        return
+      }
+      const r = btn.getBoundingClientRect()
+      setMenuAnchor({ top: r.bottom + 6, right: window.innerWidth - r.right })
     }
     document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
+    window.addEventListener('resize', reposition)
+    window.addEventListener('scroll', reposition, true)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      window.removeEventListener('resize', reposition)
+      window.removeEventListener('scroll', reposition, true)
+    }
   }, [menuId])
 
   function startRename(sheet) {
@@ -80,6 +99,7 @@ export default function SavedSheets({
     setEditError('')
     setFeedback(null)
     setMenuId(null)
+    setMenuAnchor(null)
   }
 
   function cancelRename() {
@@ -313,21 +333,37 @@ export default function SavedSheets({
                   <button
                     type="button"
                     className="btn btn-small icon-btn saved-menu-btn"
-                    onClick={() => setMenuId((value) => (value === sheet.id ? null : sheet.id))}
+                    data-sheet-menu-btn={sheet.id}
+                    onClick={(event) => {
+                      if (menuId === sheet.id) {
+                        setMenuId(null)
+                        setMenuAnchor(null)
+                        return
+                      }
+                      const r = event.currentTarget.getBoundingClientRect()
+                      setMenuAnchor({ top: r.bottom + 6, right: window.innerWidth - r.right })
+                      setMenuId(sheet.id)
+                    }}
                     aria-label={`More actions for ${sheet.name}`}
                     aria-haspopup="menu"
                     aria-expanded={menuId === sheet.id}
                   >
                     <Icon name="more" size={18} />
                   </button>
-                  {menuId === sheet.id && (
-                    <div className="saved-menu-popover" role="menu">
+                  {menuId === sheet.id && menuAnchor && createPortal(
+                    <div
+                      className="saved-menu-popover"
+                      role="menu"
+                      data-sheet-menu-popover
+                      style={{ top: `${menuAnchor.top}px`, right: `${menuAnchor.right}px` }}
+                    >
                       <button
                         type="button"
                         role="menuitem"
                         className="saved-menu-item"
                         onClick={() => {
                           setMenuId(null)
+                          setMenuAnchor(null)
                           onLoad?.(sheet)
                         }}
                       >
@@ -355,12 +391,14 @@ export default function SavedSheets({
                         className="saved-menu-item danger"
                         onClick={() => {
                           setMenuId(null)
+                          setMenuAnchor(null)
                           onDelete?.(sheet.id)
                         }}
                       >
                         Delete
                       </button>
-                    </div>
+                    </div>,
+                    document.body,
                   )}
                 </div>
               </li>

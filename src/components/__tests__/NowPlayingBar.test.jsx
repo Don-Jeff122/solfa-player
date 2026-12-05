@@ -31,7 +31,7 @@ describe('NowPlayingBar', () => {
     expect(html).toContain('Library player')
     expect(html).toContain('Morning hymn')
     expect(html).toContain('C major · 4/4')
-    expect(html).toContain('1 of 3')
+    expect(html).toContain('1/3')
     expect(html).toContain('0:30')
     expect(html).toContain('aria-label="Open now playing"')
     expect(html).toContain('aria-label="Pause"')
@@ -42,7 +42,7 @@ describe('NowPlayingBar', () => {
     const html = renderBar({ status: 'preparing', position: 0 })
 
     expect(html).toContain('aria-label="Preparing audio"')
-    expect(html).toContain('Preparing audio…')
+    expect(html).toContain('Preparing…')
   })
 
   it('renders only the hidden audio element when idle', () => {

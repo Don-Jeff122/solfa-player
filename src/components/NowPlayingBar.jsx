@@ -26,8 +26,8 @@ export default function NowPlayingBar({
   const meta = track
     ? `${track.key} major${track.meterLabel ? ` · ${track.meterLabel}` : ''}`
     : ''
-  const queueLabel = queueLength > 1 && index >= 0 ? `${index + 1} of ${queueLength}` : ''
-  const statusText = error ? error : preparing ? 'Preparing audio…' : null
+  const queueLabel = queueLength > 1 && index >= 0 ? `${index + 1}/${queueLength}` : ''
+  const statusText = error ? 'Could not play' : preparing ? 'Preparing…' : null
 
   return (
     <>
@@ -40,13 +40,13 @@ export default function NowPlayingBar({
       />
       {active && (
         <div className="now-playing" role="region" aria-label="Library player">
+          <div className="now-playing-progress-row" aria-hidden="true">
+            <div className="now-playing-progress-mini">
+              <div className="now-playing-progress-fill" style={{ width: `${percent}%` }} />
+            </div>
+          </div>
           <div className="now-playing-main">
-            <button
-              type="button"
-              className="now-playing-cover"
-              onClick={onOpen}
-              aria-label="Open now playing"
-            >
+            <button type="button" className="now-playing-cover" onClick={onOpen} aria-label="Open now playing">
               <Icon name="music" size={18} />
             </button>
 
@@ -58,6 +58,7 @@ export default function NowPlayingBar({
             </button>
 
             <div className="now-playing-actions">
+              <span className="now-playing-time" aria-hidden="true">{formatClock(shown)}</span>
               {playing ? (
                 <button type="button" className="now-playing-btn primary" onClick={onPause} aria-label="Pause">
                   <Icon name="pause" size={18} />
@@ -79,14 +80,6 @@ export default function NowPlayingBar({
               </button>
             </div>
           </div>
-          {total > 0 && (
-            <div className="now-playing-progress-row" aria-hidden="true">
-              <div className="now-playing-progress-mini">
-                <div className="now-playing-progress-fill" style={{ width: `${percent}%` }} />
-              </div>
-              <span className="now-playing-clock">{formatClock(shown)}</span>
-            </div>
-          )}
         </div>
       )}
     </>
