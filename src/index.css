@@ -3809,12 +3809,10 @@ body {
 }
 
 .score-rail-scroll {
-  display: flex;
+  display: block;
   padding: 0 18px 5px;
   overflow-x: auto;
   overflow-y: hidden;
-  flex-direction: column;
-  gap: 9px;
   scrollbar-width: thin;
   overscroll-behavior-x: contain;
 }
@@ -3874,6 +3872,42 @@ body {
   align-items: center;
   gap: 4px;
   flex-wrap: nowrap;
+}
+
+/* Multi-part score: bars become shared columns so barlines line up vertically. */
+.score-grid {
+  display: grid;
+  width: max-content;
+  min-width: 100%;
+  grid-auto-rows: minmax(34px, auto);
+  align-items: stretch;
+  column-gap: 0;
+  row-gap: 0;
+}
+
+.score-bar-cell {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 3px;
+}
+
+.score-bar-cell.has-bar {
+  border-left: 1px solid var(--chip-edge);
+}
+
+.score-bar-cell.end-bar {
+  min-width: 2px;
+  padding-left: 0;
+}
+
+.score-bar-cell.placeholder {
+  min-width: 0;
+}
+
+.score-grid .score-lane-label {
+  height: 100%;
 }
 
 .score-rail .chip {
@@ -4864,7 +4898,7 @@ body {
   .card-head .eyebrow {
     display: none !important;
   }
-  .app, .layout, .card, .player-card, .score-rail, .score-rail-scroll, .score-lane, .score-lane-notes {
+  .app, .layout, .card, .player-card, .score-rail, .score-rail-scroll, .score-lane, .score-lane-notes, .score-grid, .score-bar-cell {
     max-width: none !important;
     width: auto !important;
     height: auto !important;
@@ -4882,8 +4916,10 @@ body {
   .player-head { margin-bottom: 12px !important; }
   .player-title h2, .player-meta, .score-lane-label, .chip, .bar-glyph { color: #111 !important; }
   .score-lane { display: block !important; }
+  .score-grid { display: block !important; width: auto !important; }
   .score-lane-label { display: block !important; margin: 10px 0 4px !important; font-weight: 700; background: transparent !important; box-shadow: none !important; }
   .score-lane-notes { display: flex !important; flex-wrap: wrap !important; gap: 4px 6px !important; }
+  .score-bar-cell { display: inline-flex !important; }
   .chip { border: 1px solid #bbb !important; background: #fff !important; transform: none !important; }
   .chip.playing, .chip.active { background: #eee !important; }
   .print-header { display: block !important; margin-bottom: 10px; }

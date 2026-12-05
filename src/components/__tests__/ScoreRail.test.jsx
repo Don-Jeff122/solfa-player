@@ -19,6 +19,11 @@ const multiBarsByPart = new Map([
   ['Soprano', [{}, { double: true }]],
   ['Alto', [{}, { double: true }]],
 ])
+const plainBars = [{ notes: [{}, {}] }, { notes: [{}] }]
+const plainBarsByPart = new Map([
+  ['Soprano', plainBars],
+  ['Alto', plainBars],
+])
 
 function renderRail(overrides = {}) {
   return renderToStaticMarkup(
@@ -71,5 +76,46 @@ describe('ScoreRail', () => {
     expect(html.match(/score-lane-label/g)).toHaveLength(2)
     expect(html).toContain('Soprano')
     expect(html).toContain('Alto')
+  })
+
+  it('lays multi-part bars out in shared grid columns', () => {
+    const html = renderRail({
+      sequences: multiSequences,
+      barsByPart: plainBarsByPart,
+      activeParts: ['Soprano', 'Alto'],
+      noteIndexes: [1, 1],
+    })
+
+    expect(html).toContain('score-grid')
+    // Two parts, each with two bar columns plus a closing terminator cell.
+    expect(html.match(/score-bar-cell/g)).toHaveLength(6)
+    expect(html.match(/score-lane-label/g)).toHaveLength(2)
+  })
+
+  it('draws continuous plain barlines for multi-part scores', () => {
+    const html = renderRail({
+      sequences: multiSequences,
+      barsByPart: plainBarsByPart,
+      activeParts: ['Soprano', 'Alto'],
+      noteIndexes: [1, 1],
+    })
+
+    // Plain boundaries are CSS borders (has-bar), not text glyphs: one between
+    // the two bars and one at the end, for each of the two parts.
+    expect(html.match(/has-bar/g)).toHaveLength(4)
+    expect(html).not.toContain('chip bar')
+  })
+
+  it('renders repeat and double bar glyphs at aligned columns', () => {
+    const html = renderRail({
+      sequences: multiSequences,
+      barsByPart: multiBarsByPart,
+      activeParts: ['Soprano', 'Alto'],
+      noteIndexes: [1, 1],
+    })
+
+    expect(html).toContain('\u2016')
+    // Double bar at the final boundary and at the end, for each part.
+    expect(html.match(/chip bar/g)).toHaveLength(4)
   })
 })
