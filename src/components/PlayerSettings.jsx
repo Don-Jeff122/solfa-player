@@ -1,5 +1,5 @@
 import { MAJOR_KEYS, VOICE_OCTAVE_MAX, VOICE_OCTAVE_MIN } from '../lib/notes.js'
-import { SUSTAIN_OPTIONS, VOICE_LIST } from '../audio/voices.js'
+import { SUSTAIN_OPTIONS, VOICE_GROUPS } from '../audio/voices.js'
 
 const octaveLabel = (value) => (value > 0 ? `+${value}` : String(value))
 
@@ -46,10 +46,14 @@ export default function PlayerSettings({
         <label className="select-field">
           <span>Sound</span>
           <select value={sound} onChange={(event) => onSound(event.target.value)}>
-            {VOICE_LIST.map((voice) => (
-              <option key={voice.id} value={voice.id}>
-                {voice.label}
-              </option>
+            {VOICE_GROUPS.map((group) => (
+              <optgroup key={group.id} label={group.label}>
+                {group.voices.map((voice) => (
+                  <option key={voice.id} value={voice.id}>
+                    {voice.label}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </label>

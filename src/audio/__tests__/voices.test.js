@@ -15,6 +15,8 @@ import {
   normalizeVoiceId,
   SUSTAIN_OPTIONS,
   sustainSeconds,
+  VOICE_CATEGORY_ORDER,
+  VOICE_GROUPS,
   VOICE_LIST,
   VOICE_PRESETS,
   voiceBanks,
@@ -31,6 +33,24 @@ describe('instrument presets', () => {
     expect(VOICE_LIST.map((v) => v.id)).toEqual(IDS)
     expect(new Set(VOICE_LIST.map((v) => v.id)).size).toBe(IDS.length)
     for (const { label } of VOICE_LIST) expect(label).toBeTruthy()
+  })
+
+  it('groups voices into keyboard-style categories', () => {
+    expect(VOICE_GROUPS.map((group) => group.label)).toEqual([
+      'Piano & Keys',
+      'Organ',
+      'Mallets & Bells',
+      'Guitar & Bass',
+      'Strings & Choir',
+      'Brass',
+      'Woodwind',
+      'Synth',
+    ])
+    const groupedIds = VOICE_GROUPS.flatMap((group) => group.voices.map((voice) => voice.id))
+    expect(groupedIds).toEqual(IDS)
+    for (const [id, v] of Object.entries(VOICE_PRESETS)) {
+      expect(VOICE_CATEGORY_ORDER, `${id} missing category`).toContain(v.category)
+    }
   })
 
   it('includes the instruments the app is expected to offer', () => {
