@@ -1,9 +1,7 @@
-const BLACK_PCS = [1, 3, 6, 8, 10]
-
 export const BLACK_KEY_WIDTH_RATIO = 0.62
 
 export function isWhiteKey(midi) {
-  return !BLACK_PCS.includes(((midi % 12) + 12) % 12)
+  return ![1, 3, 6, 8, 10].includes(((midi % 12) + 12) % 12)
 }
 
 /**
@@ -61,4 +59,19 @@ export function fitRange(midiNotes) {
   }
 
   return [lo, hi]
+}
+
+export function keyLayoutFor(midiNotes) {
+  const [start, end] = fitRange(midiNotes)
+  const whiteKeys = []
+  const blackKeys = []
+  for (let m = start; m <= end; m++) {
+    const semitone = ((m % 12) + 12) % 12
+    if (semitone === 1 || semitone === 3 || semitone === 6 || semitone === 8 || semitone === 10) {
+      blackKeys.push({ midi: m, afterWhite: whiteKeys.length })
+    } else {
+      whiteKeys.push(m)
+    }
+  }
+  return { whiteKeys, blackKeys, start, end }
 }

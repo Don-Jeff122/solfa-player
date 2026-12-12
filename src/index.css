@@ -1,4 +1,4 @@
-﻿
+
 .layout > .card,
 .player-card,
 .input-card,
@@ -2193,16 +2193,80 @@ input[type='range']::-moz-range-thumb {
 }
 
 .piano-nameplate {
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   margin-bottom: 10px;
 }
 
-.piano-nameplate span {
+.piano-nameplate span,
+.piano-range {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 3px;
   text-transform: uppercase;
   color: rgba(143, 156, 192, 0.55);
+}
+
+.piano-kbd-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid rgba(143, 156, 192, 0.2);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(183, 194, 223, 0.78);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.piano-kbd-toggle:hover {
+  border-color: rgba(143, 156, 192, 0.34);
+  color: rgba(225, 232, 248, 0.96);
+}
+
+.piano-kbd-toggle.on {
+  border-color: rgba(216, 170, 92, 0.45);
+  background: rgba(216, 170, 92, 0.12);
+  color: #f0d59a;
+}
+
+.piano-kbd-toggle .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.key-kbd {
+  position: absolute;
+  top: 8px;
+  left: 0;
+  width: 100%;
+  text-align: center;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: rgba(90, 96, 114, 0.72);
+  pointer-events: none;
+}
+
+.key.black .key-kbd {
+  top: 5px;
+  color: rgba(216, 223, 244, 0.72);
+}
+
+.key.white.active .key-kbd {
+  color: #7a5405;
+}
+
+.key.black.active .key-kbd {
+  color: #fff4cf;
 }
 
 .piano {
@@ -5575,5 +5639,10 @@ body {
   .library-player-sound {
     max-width: 100%;
     width: 100%;
+  }
+}
+@media (hover: none) and (pointer: coarse) {
+  .piano-kbd-toggle {
+    display: none;
   }
 }

@@ -1,25 +1,31 @@
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { midiName, solfaForMidi } from '../lib/notes.js'
-import { BLACK_KEY_WIDTH_RATIO, blackKeyLeft, fitRange } from '../lib/range.js'
+import { BLACK_KEY_WIDTH_RATIO, blackKeyLeft, keyLayoutFor } from '../lib/range.js'
+import Icon from './Icon.jsx'
 
-export default function Piano({ activeMidi, tonicMidi = 60, onPlayNote, midiNotes = [] }) {
+export default function Piano({
+  activeMidi,
+  tonicMidi = 60,
+  onPlayNote,
+  onNoteDown,
+  onNoteUp,
+  midiNotes = [],
+  keyboardPlay = false,
+  keyboardHints = null,
+  onToggleKeyboard,
+}) {
   const pressedRef = useRef(new Map())
   const [pressed, setPressed] = useState(() => new Set())
+  const downRef = useRef(onNoteDown)
+  const upRef = useRef(onNoteUp)
+  const tapRef = useRef(onPlayNote)
+  useEffect(() => {
+    downRef.current = onNoteDown
+    upRef.current = onNoteUp
+    tapRef.current = onPlayNote
+  }, [onNoteDown, onNoteUp, onPlayNote])
 
-  const { whiteKeys, blackKeys, start, end } = useMemo(() => {
-    const [startMidi, endMidi] = fitRange(midiNotes)
-    const white = []
-    const black = []
-    for (let m = startMidi; m <= endMidi; m++) {
-      const pc = ((m % 12) + 12) % 12
-      if (pc === 1 || pc === 3 || pc === 6 || pc === 8 || pc === 10) {
-        black.push({ midi: m, afterWhite: white.length })
-      } else {
-        white.push(m)
-      }
-    }
-    return { whiteKeys: white, blackKeys: black, start: startMidi, end: endMidi }
-  }, [midiNotes])
+  const { whiteKeys, blackKeys, start, end } = useMemo(() => keyLayoutFor(midiNotes), [midiNotes])
 
   const active = useMemo(() => {
     const notes = new Set(activeMidi || [])
@@ -34,26 +40,65 @@ export default function Piano({ activeMidi, tonicMidi = 60, onPlayNote, midiNote
     name: midiName(midi),
   })
 
+  const releasePointer = useCallback((pointerId) => {
+    const midi = pressedRef.current.get(pointerId)
+    if (midi == null) return
+    pressedRef.current.delete(pointerId)
+    setPressed(new Set(pressedRef.current.values()))
+    if (upRef.current) upRef.current(midi, pointerId)
+  }, [])
+
+  const releaseAll = useCallback(() => {
+    for (const pointerId of [...pressedRef.current.keys()]) releasePointer(pointerId)
+  }, [releasePointer])
+
+  useEffect(() => {
+    const onBlur = () => releaseAll()
+    const onVisibility = () => { if (document.hidden) releaseAll() }
+    window.addEventListener('blur', onBlur)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('blur', onBlur)
+      document.removeEventListener('visibilitychange', onVisibility)
+      releaseAll()
+    }
+  }, [releaseAll])
+
   const pressKey = (event, midi) => {
     event.preventDefault()
     event.currentTarget.setPointerCapture?.(event.pointerId)
-    pressedRef.current.set(event.pointerId, midi)
+    const pointerId = event.pointerId
+    if (pressedRef.current.has(pointerId)) releasePointer(pointerId)
+    pressedRef.current.set(pointerId, midi)
     setPressed(new Set(pressedRef.current.values()))
-    if (onPlayNote) onPlayNote(midi)
+    if (downRef.current) downRef.current(midi, pointerId)
+    else if (tapRef.current) tapRef.current(midi)
   }
 
   const releaseKey = (event) => {
-    if (!pressedRef.current.has(event.pointerId)) return
-    pressedRef.current.delete(event.pointerId)
-    setPressed(new Set(pressedRef.current.values()))
+    releasePointer(event.pointerId)
   }
+
+  const hintFor = (midi) => (keyboardPlay && keyboardHints ? keyboardHints.get(midi) : null)
 
   return (
     <div className="piano-case" aria-label="Piano keyboard">
       <div className="piano-nameplate">
-        <span>
+        <span className="piano-range">
           {midiName(start)}-{midiName(end)}
         </span>
+        {onToggleKeyboard && (
+          <button
+            type="button"
+            className={`piano-kbd-toggle ${keyboardPlay ? 'on' : ''}`}
+            onClick={onToggleKeyboard}
+            aria-pressed={keyboardPlay}
+            title={keyboardPlay ? 'Typing plays the piano (click to turn off)' : 'Type to play with your laptop keyboard'}
+          >
+            <Icon name="keyboard" />
+            <span>Type to play</span>
+          </button>
+        )}
       </div>
       <div className="piano-scroll">
         <div
@@ -63,46 +108,50 @@ export default function Piano({ activeMidi, tonicMidi = 60, onPlayNote, midiNote
             minWidth: whiteKeys.length * 26,
           }}
         >
-        {whiteKeys.map((midi) => {
-          const { solfa, name } = label(midi)
-          return (
-            <button
-              key={midi}
-              type="button"
-              className={`key white${active.has(midi) ? ' active' : ''}`}
-              style={{ width: `${whitePct}%` }}
-              onPointerDown={(e) => pressKey(e, midi)}
-              onPointerUp={releaseKey}
-              onPointerCancel={releaseKey}
-              onLostPointerCapture={releaseKey}
-              onPointerLeave={releaseKey}
-              aria-label={`${name}${solfa ? ` (${solfa})` : ''}`}
-            >
-              <span className="key-solfa">{solfa}</span>
-              <span className="key-pc">{name}</span>
-            </button>
-          )
-        })}
-        {blackKeys.map(({ midi, afterWhite }) => {
-          const { solfa, name } = label(midi)
-          const left = blackKeyLeft(afterWhite, whiteKeys.length)
-          return (
-            <button
-              key={midi}
-              type="button"
-              className={`key black${active.has(midi) ? ' active' : ''}`}
-              style={{ left: `${left}%`, width: `${blackPct}%` }}
-              onPointerDown={(e) => pressKey(e, midi)}
-              onPointerUp={releaseKey}
-              onPointerCancel={releaseKey}
-              onLostPointerCapture={releaseKey}
-              onPointerLeave={releaseKey}
-              aria-label={`${name}${solfa ? ` (${solfa})` : ''}`}
-            >
-              <span className="key-pc">{name}</span>
-            </button>
-          )
-        })}
+          {whiteKeys.map((midi) => {
+            const { solfa, name } = label(midi)
+            const hint = hintFor(midi)
+            return (
+              <button
+                key={midi}
+                type="button"
+                className={`key white${active.has(midi) ? ' active' : ''}`}
+                style={{ width: `${whitePct}%` }}
+                onPointerDown={(e) => pressKey(e, midi)}
+                onPointerUp={releaseKey}
+                onPointerCancel={releaseKey}
+                onLostPointerCapture={releaseKey}
+                onPointerLeave={releaseKey}
+                aria-label={`${name}${solfa ? ` (${solfa})` : ''}${hint ? `, key ${hint}` : ''}`}
+              >
+                {hint && <span className="key-kbd">{hint}</span>}
+                <span className="key-solfa">{solfa}</span>
+                <span className="key-pc">{name}</span>
+              </button>
+            )
+          })}
+          {blackKeys.map(({ midi, afterWhite }) => {
+            const { solfa, name } = label(midi)
+            const left = blackKeyLeft(afterWhite, whiteKeys.length)
+            const hint = hintFor(midi)
+            return (
+              <button
+                key={midi}
+                type="button"
+                className={`key black${active.has(midi) ? ' active' : ''}`}
+                style={{ left: `${left}%`, width: `${blackPct}%` }}
+                onPointerDown={(e) => pressKey(e, midi)}
+                onPointerUp={releaseKey}
+                onPointerCancel={releaseKey}
+                onLostPointerCapture={releaseKey}
+                onPointerLeave={releaseKey}
+                aria-label={`${name}${solfa ? ` (${solfa})` : ''}${hint ? `, key ${hint}` : ''}`}
+              >
+                {hint && <span className="key-kbd">{hint}</span>}
+                <span className="key-pc">{name}</span>
+              </button>
+            )
+          })}
         </div>
       </div>
     </div>

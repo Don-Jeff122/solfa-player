@@ -732,14 +732,52 @@ describe('synth voice graphs', () => {
     const centre = (curve.length - 1) / 2
     expect(curve[centre]).toBe(0)
     // Exactly linear up to full scale. Four parts of chords sum past 1.0, so a
-    // curve that bent earlier would distort every loud moment â€” the crackle.
+    // curve that bent earlier would distort every loud moment ǽ�'��?? the crackle.
     // Quarter, half and three-quarter inputs must stay in proportion.
     expect(curve[centre + 32]).toBeCloseTo(2 * curve[centre + 16], 5)
     expect(curve[centre + 48]).toBeCloseTo(3 * curve[centre + 16], 5)
     expect(curve[centre + 64]).toBeCloseTo(4 * curve[centre + 16], 5)
-    // Past the knee it bends toward â€” but never reaches â€” full scale.
+    // Past the knee it bends toward ǽ�'��?? but never reaches ǽ�'��?? full scale.
     expect(curve[centre + 128]).toBeGreaterThan(curve[centre + 64])
     expect(Math.abs(curve[curve.length - 1])).toBeGreaterThan(0.99)
+  })
+
+  it('holds a tapped key until release, then rings it out', () => {
+    fake = installFakeAudio()
+    const synth = new Synth()
+    const held = synth.startHeldTap(60, { tempo: 120, voice: 'piano', sustain: 0 })
+    expect(typeof held.release).toBe('function')
+
+    const before = nodesOfKind(fake.live.log, 'oscillator')
+    expect(before.length).toBeGreaterThan(0)
+    expect(before.every((n) => n.stopTime == null)).toBe(true)
+
+    fake.live.currentTime = 1.2
+    held.release()
+
+    const after = nodesOfKind(fake.live.log, 'oscillator')
+    const releasedStop = Math.max(...after.map((n) => n.stopTime ?? 0))
+    expect(releasedStop).toBeGreaterThan(1.2)
+    expect(releasedStop).toBeLessThan(3)
+    expect(scheduled(fake.live.log, 'gain').some((e) => e.kind === 'cancel')).toBe(true)
+  })
+
+  it('keeps a very short tap audible with a minimum hold', () => {
+    vi.useFakeTimers()
+    fake = installFakeAudio()
+    const synth = new Synth()
+    const held = synth.startHeldTap(60, { tempo: 120, voice: 'piano', sustain: 0 })
+    held.release() // at currentTime 0, before min hold
+
+    const before = nodesOfKind(fake.live.log, 'oscillator')
+    expect(before.every((n) => n.stopTime == null)).toBe(true)
+
+    vi.advanceTimersByTime(300)
+    const after = nodesOfKind(fake.live.log, 'oscillator')
+    const releasedStop = Math.max(...after.map((n) => n.stopTime ?? 0))
+    expect(releasedStop).toBeGreaterThan(0.15)
+    expect(releasedStop).toBeLessThan(2)
+    vi.useRealTimers()
   })
 })
 

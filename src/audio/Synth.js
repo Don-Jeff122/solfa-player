@@ -372,6 +372,7 @@ export class Synth {
     ring = 0,
     resolved,
     legatoIn = false,
+    control = null,
   ) {
     const voice = resolved || getVoice(voiceId)
     const f = midiToFreq(midi)
@@ -387,8 +388,8 @@ export class Synth {
     // The note holds its level until it is over, then rings out for the
     // instrument's own release plus whatever ring-out the player asked for.
     const holdAt = Math.max(t0 + attack, t0 + durSec, decayEnd)
-    const releaseAt = Math.max(holdAt + 0.02, t0 + durSec + voice.release + ring)
-    const stopAt = releaseAt + extraStop
+    let releaseAt = Math.max(holdAt + 0.02, t0 + durSec + voice.release + ring)
+    let stopAt = releaseAt + extraStop
 
     // Sources, chorus copies and the modulator all feed one tone bus, which the
     // filter and any formants then colour before the amplitude envelope.
@@ -421,7 +422,7 @@ export class Synth {
         g.connect(tone)
         sources.push(osc)
         osc.start(t0)
-        osc.stop(stopAt)
+        if (!control) osc.stop(stopAt)
         if (isFundamental) fundamentals.push(osc)
         return osc
       }
@@ -445,7 +446,8 @@ export class Synth {
       mod.connect(depth)
       for (const osc of fundamentals) depth.connect(osc.frequency)
       mod.start(t0)
-      mod.stop(stopAt)
+      sources.push(mod)
+      if (!control) mod.stop(stopAt)
     }
 
     if (voice.vibrato && fundamentals.length) {
@@ -458,7 +460,8 @@ export class Synth {
       lfo.connect(cents)
       for (const osc of fundamentals) cents.connect(osc.detune)
       lfo.start(t0)
-      lfo.stop(stopAt)
+      sources.push(lfo)
+      if (!control) lfo.stop(stopAt)
     }
 
     if (voice.noise) {
@@ -474,7 +477,8 @@ export class Synth {
       src.connect(n)
       n.connect(tone)
       src.start(t0)
-      src.stop(stopAt)
+      sources.push(src)
+      if (!control) src.stop(stopAt)
     }
 
     let chain = tone
@@ -538,10 +542,10 @@ export class Synth {
     env.connect(destination)
 
     const watcher = sources[0]
-    let released = false
-    const release = () => {
-      if (released) return
-      released = true
+    let disconnected = false
+    const disconnect = () => {
+      if (disconnected) return
+      disconnected = true
       try {
         env.disconnect()
       } catch {
@@ -559,9 +563,49 @@ export class Synth {
         // the note there would truncate its release, so wait out the remainder
         // instead. A late disconnect only frees the graph a little later.
         const left = (stopAt - ctx.currentTime) * 1000
-        if (left > 30) setTimeout(release, left)
-        else release()
+        if (left > 30) setTimeout(disconnect, left)
+        else disconnect()
       }
+    }
+
+    if (control) {
+      let released = false
+      control.release = (at) => {
+        if (released) return
+        released = true
+        const now = at ?? ctx.currentTime ?? 0
+        const start = Math.max(now, t0 + attack)
+        const end = start + voice.release + ring
+        releaseAt = Math.max(start + 0.001, end)
+        stopAt = releaseAt + extraStop
+        try {
+          if (typeof env.gain.cancelAndHoldAtTime === 'function') {
+            env.gain.cancelAndHoldAtTime(start)
+          } else {
+            env.gain.cancelScheduledValues(start)
+            const held = typeof env.gain.value === 'number' ? Math.max(env.gain.value, MIN_GAIN) : MIN_GAIN
+            env.gain.setValueAtTime(held, start)
+          }
+        } catch {
+          /* best-effort */
+        }
+        try {
+          env.gain.exponentialRampToValueAtTime(MIN_GAIN, releaseAt)
+        } catch {
+          /* best-effort */
+        }
+        for (const src of sources) {
+          try {
+            src.stop(stopAt)
+          } catch {
+            /* already stopped */
+          }
+        }
+        const left = (stopAt - (ctx.currentTime ?? 0)) * 1000
+        if (left > 30) setTimeout(disconnect, left + 20)
+        else disconnect()
+      }
+      control.stopAt = stopAt
     }
     return stopAt
   }
@@ -924,6 +968,35 @@ export class Synth {
     const bus = this._output(ctx)
     const hold = Math.max(0.4, 60 / tempo)
     this._scheduleNote(ctx, bus, midi, ctx.currentTime + 0.02, hold, 0.95, voice, sustain)
+  }
+
+  startHeldTap(midi, { tempo = 90, voice, sustain = 0, maxHold = 10 } = {}) {
+    const ctx = this._ensureCtx()
+    const bus = this._output(ctx)
+    const t0 = (ctx.currentTime ?? 0) + 0.02
+    const minHold = Math.max(0.15, Math.min(0.25, 15 / Math.max(tempo, 1)))
+    const control = { release: null, stopAt: 0 }
+    this._scheduleNote(ctx, bus, midi, t0, maxHold, 0.95, voice, sustain, undefined, false, control)
+    let done = false
+    let auto = null
+    const release = () => {
+      if (done) return
+      done = true
+      if (auto) clearTimeout(auto)
+      const now = ctx.currentTime ?? 0
+      const earliest = t0 + minHold
+      if (now < earliest) {
+        const waitMs = Math.max(0, (earliest - now) * 1000)
+        auto = setTimeout(() => {
+          auto = null
+          if (control.release) control.release(earliest)
+        }, waitMs)
+        return
+      }
+      if (control.release) control.release(now)
+    }
+    auto = setTimeout(release, Math.max(0, (t0 + maxHold - (ctx.currentTime ?? 0)) * 1000))
+    return { release }
   }
 
   playClick() {

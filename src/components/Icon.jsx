@@ -81,58 +81,18 @@ const paths = {
       <circle cx="12" cy="19" r="1.7" fill="currentColor" stroke="none" />
     </>
   ),
-  back: <path d="M15 18l-6-6 6-6" />,
-  file: (
+  back: <path d="M15 6l-6 6 6 6" />,
+  keyboard: (
     <>
-      <path d="M6 3h8l4 4v14H6z" />
-      <path d="M14 3v5h5" />
-      <path d="M9 13h6" />
-      <path d="M9 17h6" />
-    </>
-  ),
-  sparkles: (
-    <>
-      <path d="M12 3l1.2 3.3L16.5 7.5l-3.3 1.2L12 12l-1.2-3.3L7.5 7.5l3.3-1.2z" />
-      <path d="M18.5 13l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" />
-      <path d="M5 14l.7 1.8 1.8.7-1.8.7L5 19l-.7-1.8-1.8-.7 1.8-.7z" />
-    </>
-  ),
-  music: (
-    <>
-      <path d="M9 18V5l11-2v13" />
-      <circle cx="6" cy="18" r="3" />
-      <circle cx="17" cy="16" r="3" />
-    </>
-  ),
-  settings: (
-    <>
-      <path d="M4 7h10" />
-      <path d="M18 7h2" />
-      <circle cx="16" cy="7" r="2" />
-      <path d="M4 17h2" />
-      <path d="M10 17h10" />
-      <circle cx="8" cy="17" r="2" />
-    </>
-  ),
-  link: (
-    <>
-      <path d="M10 13a5 5 0 0 0 7.07 0l3.54-3.54a5 5 0 1 0-7.07-7.07L11.5 4.43" />
-      <path d="M14 11a5 5 0 0 0-7.07 0L3.39 14.54a5 5 0 1 0 7.07 7.07L12.5 19.57" />
-    </>
-  ),
-  print: (
-    <>
-      <path d="M6 9V3h12v6" />
-      <rect x="6" y="14" width="12" height="7" rx="1" />
-      <rect x="4" y="9" width="16" height="5" rx="2" />
+      <rect x="3" y="7" width="18" height="10" rx="2" />
+      <path d="M7 10h.01M10 10h.01M13 10h.01M16 10h.01M8 14h8" />
     </>
   ),
 }
 
-export default function Icon({ name, size = 18, className = '', ...rest }) {
+export default function Icon({ name, size = 16, className = '' }) {
   return (
     <svg
-      className={`icon${className ? ` ${className}` : ''}`}
       width={size}
       height={size}
       viewBox="0 0 24 24"
@@ -141,11 +101,11 @@ export default function Icon({ name, size = 18, className = '', ...rest }) {
       strokeWidth="1.8"
       strokeLinecap="round"
       strokeLinejoin="round"
+      className={`icon${className ? ` ${className}` : ''}`}
       aria-hidden="true"
       focusable="false"
-      {...rest}
     >
-      {paths[name] || null}
+      {paths[name]}
     </svg>
   )
 }

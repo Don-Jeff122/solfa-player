@@ -92,7 +92,11 @@ export default function SyntaxGuide({ compact = false }) {
           playback, and Follow notes keeps the current note in view. Set A and B at the
           playhead to loop a section. Keyboard: <code>Space</code> play/pause, <code>R</code>{' '}
           repeat, <code>M</code> metronome, <code>A</code>/<code>B</code> set loop,{' '}
-          <code>X</code> clear loop, arrow keys seek five seconds.
+          <code>X</code> clear loop, arrow keys seek five seconds. Turn on{' '}
+          <code>Type to play</code> under the piano to use your laptop keyboard:{' '}
+          <code>Z X C V B N M</code> and <code>Q W E R T Y U</code> for white keys,{' '}
+          <code>S D G H J</code> and <code>2 3 5 6 7</code> for black keys, <code>[</code> and{' '}
+          <code>]</code> shift octaves.
         </dd>
         <dt>Parts</dt>
         <dd>

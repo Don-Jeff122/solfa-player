@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import AppHeader from './components/AppHeader.jsx'
 import Controls from './components/Controls.jsx'
 import LibraryDrawer from './components/LibraryDrawer.jsx'
@@ -59,6 +59,9 @@ import {
   installPwaUpdateHandlers,
   registerPwaUpdates,
 } from './lib/pwaUpdate.js'
+import { buildTypingMap, clampTypingOffset, maxTypingOffset, typingHints } from './lib/computerKeyboard.js'
+import { keyLayoutFor } from './lib/range.js'
+import { loadKeyboardPlay, saveKeyboardPlay } from './lib/keyboardPrefs.js'
 
 const nextFrame =
   typeof requestAnimationFrame === 'function'
@@ -183,6 +186,9 @@ export default function App() {
   const [autoFollow, setAutoFollow] = useState(() => initialDraft?.autoFollow ?? true)
   const [countInRemaining, setCountInRemaining] = useState(0)
   const [loopRange, setLoopRange] = useState(null)
+  const [keyboardPlay, setKeyboardPlay] = useState(() => loadKeyboardPlay())
+  const [typingOffset, setTypingOffset] = useState(0)
+  const [typedMidi, setTypedMidi] = useState(() => new Set())
   const [pendingReplace, setPendingReplace] = useState(null)
   const [updateReady, setUpdateReady] = useState(false)
   const [storageInfo, setStorageInfo] = useState(null)
@@ -200,7 +206,10 @@ export default function App() {
   const libraryActive = library.status !== 'idle'
   const handleRef = useRef(null)
   const textareaRef = useRef(null)
-  const tapTimerRef = useRef(null)
+  const heldNotesRef = useRef(new Map())
+  const typedKeysRef = useRef(new Map())
+  const typingMapRef = useRef({})
+  const keyboardPlayRef = useRef(keyboardPlay)
   const wavUrlRef = useRef(null)
   const activeMidiRef = useRef(new Set())
   const noteIndexesRef = useRef([])
@@ -443,6 +452,49 @@ export default function App() {
     if (!sequences) return []
     return sequences.flatMap((seq) => seq.notes.map((n) => n.midi))
   }, [sequences])
+
+  const keyboardLayout = useMemo(() => keyLayoutFor(pianoMidiNotes), [pianoMidiNotes])
+  const typingMap = useMemo(
+    () => (keyboardPlay ? buildTypingMap(keyboardLayout.whiteKeys, typingOffset) : {}),
+    [keyboardPlay, keyboardLayout.whiteKeys, typingOffset]
+  )
+  const typingHintMap = useMemo(() => (keyboardPlay ? typingHints(typingMap) : null), [keyboardPlay, typingMap])
+  const pianoActiveMidi = useMemo(() => {
+    if (!typedMidi.size) return activeMidi
+    const merged = new Set(activeMidi)
+    for (const midi of typedMidi) merged.add(midi)
+    return merged
+  }, [activeMidi, typedMidi])
+
+  keyboardPlayRef.current = keyboardPlay
+  typingMapRef.current = typingMap
+
+  useEffect(() => {
+    setTypingOffset((prev) => clampTypingOffset(prev, keyboardLayout.whiteKeys.length))
+  }, [keyboardLayout.whiteKeys.length, keyboardLayout.start, keyboardLayout.end])
+
+  useEffect(() => {
+    if (!keyboardPlay) {
+      for (const note of typedKeysRef.current.values()) {
+        try { note.release?.() } catch { /* ignore */ }
+      }
+      typedKeysRef.current.clear()
+      setTypedMidi(new Set())
+    }
+  }, [keyboardPlay])
+
+  useEffect(() => {
+    if (!(showScanner || showOmr || libraryOpen || helpOpen || pendingReplace || updateReady)) return
+    for (const note of typedKeysRef.current.values()) {
+      try { note.release?.() } catch { /* ignore */ }
+    }
+    typedKeysRef.current.clear()
+    setTypedMidi(new Set())
+  }, [showScanner, showOmr, libraryOpen, helpOpen, pendingReplace, updateReady])
+
+  useEffect(() => {
+    saveKeyboardPlay(keyboardPlay)
+  }, [keyboardPlay])
 
   const totalBeats = useMemo(
     () => (sequences ? Math.max(...sequences.map(sequenceBeats)) : 0),
@@ -708,7 +760,11 @@ export default function App() {
         }
       }
       cancelUiFrame()
-      clearTimeout(tapTimerRef.current)
+      const held = heldNotesRef.current
+      for (const note of held.values()) {
+        try { note.release() } catch { /* ignore */ }
+      }
+      held.clear()
       if (wavUrlRef.current) URL.revokeObjectURL(wavUrlRef.current)
     }
   }, [synth, cancelUiFrame])
@@ -1406,17 +1462,42 @@ export default function App() {
     }
   }
 
-  const handleTap = (midi) => {
+  const toggleKeyboardPlay = useCallback(() => {
+    setKeyboardPlay((prev) => {
+      const next = !prev
+      if (!next) {
+        for (const note of typedKeysRef.current.values()) {
+          try { note.release?.() } catch { /* ignore */ }
+        }
+        typedKeysRef.current.clear()
+        setTypedMidi(new Set())
+      }
+      return next
+    })
+  }, [])
+
+  const handleNoteDown = (midi, pointerId) => {
     try {
       const ctx = synth._ensureCtx?.() || synth.ctx
       if (ctx?.state === 'suspended' && ctx.resume) ctx.resume()
-      synth.playTap(midi, { tempo, voice: sound, sustain: ring })
+      const prev = heldNotesRef.current.get(pointerId)
+      if (prev?.release) prev.release()
+      const handle = synth.startHeldTap(midi, { tempo, voice: sound, sustain: ring })
+      heldNotesRef.current.set(pointerId, { midi, release: handle.release })
     } catch (err) {
       setAudioError(err && err.message ? err.message : String(err))
     }
-    setActiveMidi(new Set([midi]))
-    clearTimeout(tapTimerRef.current)
-    tapTimerRef.current = setTimeout(() => setActiveMidi(new Set()), 280)
+  }
+
+  const handleNoteUp = (_midi, pointerId) => {
+    const note = heldNotesRef.current.get(pointerId)
+    if (!note) return
+    heldNotesRef.current.delete(pointerId)
+    try {
+      note.release()
+    } catch (err) {
+      setAudioError(err && err.message ? err.message : String(err))
+    }
   }
 
   const commitSheetSave = (name, { copy = false, replace = false } = {}) => {
@@ -1722,19 +1803,54 @@ export default function App() {
   }
 
   useEffect(() => {
+    const releaseAllTyped = () => {
+      const held = typedKeysRef.current
+      if (!held.size) return
+      for (const note of held.values()) {
+        try { note.release?.() } catch { /* ignore */ }
+      }
+      held.clear()
+      setTypedMidi(new Set())
+    }
+
     const onKeyDown = (event) => {
       const target = event.target
-      if (
-        target &&
-        (target.isContentEditable ||
-          ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target.tagName))
-      ) {
-        return
-      }
-      if (showScanner || showOmr || libraryOpen || helpOpen || pendingReplace || updateReady) {
-        return
-      }
+      const typingTarget = !!(target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)))
+      if (typingTarget) return
+      if (showScanner || showOmr || libraryOpen || helpOpen || pendingReplace || updateReady) return
       if (event.metaKey || event.ctrlKey || event.altKey) return
+
+      if (keyboardPlayRef.current) {
+        if (event.code === 'BracketLeft' || event.code === 'BracketRight') {
+          event.preventDefault()
+          setTypingOffset((prev) => {
+            const step = event.code === 'BracketLeft' ? -7 : 7
+            const max = maxTypingOffset(keyboardLayout.whiteKeys.length)
+            return Math.max(0, Math.min(prev + step, max))
+          })
+          return
+        }
+        const midi = typingMapRef.current[event.code]
+        if (midi != null) {
+          if (event.repeat || typedKeysRef.current.has(event.code)) {
+            event.preventDefault()
+            return
+          }
+          event.preventDefault()
+          try {
+            const ctx = synth._ensureCtx?.() || synth.ctx
+            if (ctx?.state === 'suspended' && ctx.resume) ctx.resume()
+            const handle = synth.startHeldTap(midi, { tempo, voice: sound, sustain: ring })
+            typedKeysRef.current.set(event.code, { midi, release: handle.release })
+            setTypedMidi(new Set(Array.from(typedKeysRef.current.values(), (n) => n.midi)))
+          } catch (err) {
+            setAudioError(err && err.message ? err.message : String(err))
+          }
+          return
+        }
+      }
+
+      if (target && target.tagName === 'BUTTON') return
       const actions = shortcutActionsRef.current
       if (event.code === 'Space') {
         event.preventDefault()
@@ -1759,9 +1875,30 @@ export default function App() {
         actions.seekBy?.(5)
       }
     }
+
+    const onKeyUp = (event) => {
+      const note = typedKeysRef.current.get(event.code)
+      if (!note) return
+      typedKeysRef.current.delete(event.code)
+      setTypedMidi(new Set(Array.from(typedKeysRef.current.values(), (n) => n.midi)))
+      try { note.release?.() } catch { /* ignore */ }
+    }
+
+    const onBlur = () => releaseAllTyped()
+    const onVisibility = () => { if (document.hidden) releaseAllTyped() }
+
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [showScanner, showOmr, libraryOpen, helpOpen, pendingReplace, updateReady])
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onBlur)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onBlur)
+      document.removeEventListener('visibilitychange', onVisibility)
+      releaseAllTyped()
+    }
+  }, [showScanner, showOmr, libraryOpen, helpOpen, pendingReplace, updateReady, keyboardLayout.whiteKeys.length, tempo, sound, ring, synth])
 
   const partLabel = allSelected
     ? 'All parts'
@@ -1977,12 +2114,16 @@ export default function App() {
               onExportMidi={handleExportMidi}
           />
           <div className="piano-holder">
-            <Piano
-              activeMidi={activeMidi}
-              tonicMidi={tonicMidiForKey(key, octave)}
-              onPlayNote={handleTap}
-              midiNotes={pianoMidiNotes}
-            />
+              <Piano
+                activeMidi={pianoActiveMidi}
+                tonicMidi={tonicMidiForKey(key, octave)}
+                onNoteDown={handleNoteDown}
+                onNoteUp={handleNoteUp}
+                midiNotes={pianoMidiNotes}
+                keyboardPlay={keyboardPlay}
+                keyboardHints={typingHintMap}
+                onToggleKeyboard={toggleKeyboardPlay}
+              />
           </div>
 
           <PlayerSettings
