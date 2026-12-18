@@ -1,4 +1,7 @@
+import { normalizePerformance } from './performance.js'
+
 const KEY = 'solfa-piano.keyboard-play.v1'
+const PERFORMANCE_KEY = 'solfa-piano.performance.v1'
 
 function storage() {
   try {
@@ -33,6 +36,28 @@ export function saveKeyboardPlay(on) {
   if (!s) return
   try {
     s.setItem(KEY, on ? '1' : '0')
+  } catch {
+    /* ignore */
+  }
+}
+
+export function loadPerformance() {
+  const s = storage()
+  if (!s) return normalizePerformance(null)
+  try {
+    const value = s.getItem(PERFORMANCE_KEY)
+    if (value == null) return normalizePerformance(null)
+    return normalizePerformance(JSON.parse(value))
+  } catch {
+    return normalizePerformance(null)
+  }
+}
+
+export function savePerformance(value) {
+  const s = storage()
+  if (!s) return
+  try {
+    s.setItem(PERFORMANCE_KEY, JSON.stringify(normalizePerformance(value)))
   } catch {
     /* ignore */
   }

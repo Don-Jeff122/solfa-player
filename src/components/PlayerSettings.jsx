@@ -44,7 +44,7 @@ export default function PlayerSettings({
           </select>
         </label>
         <label className="select-field">
-          <span>Sound</span>
+          <span>Main sound</span>
           <select value={sound} onChange={(event) => onSound(event.target.value)}>
             {VOICE_GROUPS.map((group) => (
               <optgroup key={group.id} label={group.label}>

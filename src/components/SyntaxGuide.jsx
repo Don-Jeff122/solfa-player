@@ -96,7 +96,9 @@ export default function SyntaxGuide({ compact = false }) {
           <code>Type to play</code> under the piano to use your laptop keyboard:{' '}
           <code>Z X C V B N M</code> and <code>Q W E R T Y U</code> for white keys,{' '}
           <code>S D G H J</code> and <code>2 3 5 6 7</code> for black keys, <code>[</code> and{' '}
-          <code>]</code> shift octaves.
+          <code>]</code> shift octaves. Hold <code>Shift</code> for a sustain pedal. Under{' '}
+          <code>Live performance</code>, Layer adds a second sound and Split gives the bass
+          zone its own sound; both affect live keys only, not song playback or WAV export.
         </dd>
         <dt>Parts</dt>
         <dd>

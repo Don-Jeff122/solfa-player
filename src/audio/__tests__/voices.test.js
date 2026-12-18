@@ -762,6 +762,30 @@ describe('synth voice graphs', () => {
     expect(scheduled(fake.live.log, 'gain').some((e) => e.kind === 'cancel')).toBe(true)
   })
 
+  it('holds and releases every layered voice together', () => {
+    fake = installFakeAudio()
+    const synth = new Synth()
+    const held = synth.startHeldTap(60, {
+      tempo: 120,
+      voices: [
+        { voice: 'piano', gain: 1 },
+        { voice: 'strings', gain: 0.5 },
+      ],
+    })
+
+    const before = nodesOfKind(fake.live.log, 'oscillator')
+    expect(before.length).toBeGreaterThan(0)
+    expect(before.every((n) => n.stopTime == null)).toBe(true)
+
+    fake.live.currentTime = 1.2
+    held.release()
+
+    const after = nodesOfKind(fake.live.log, 'oscillator')
+    expect(after).toHaveLength(before.length)
+    expect(after.every((n) => n.stopTime != null)).toBe(true)
+    expect(Math.max(...after.map((n) => n.stopTime))).toBeGreaterThan(1.2)
+  })
+
   it('keeps a very short tap audible with a minimum hold', () => {
     vi.useFakeTimers()
     fake = installFakeAudio()

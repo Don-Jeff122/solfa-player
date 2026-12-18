@@ -13,6 +13,9 @@ export default function Piano({
   keyboardPlay = false,
   keyboardHints = null,
   onToggleKeyboard,
+  pedalActive = false,
+  splitOn = false,
+  splitMidi = 60,
 }) {
   const pressedRef = useRef(new Map())
   const [pressed, setPressed] = useState(() => new Set())
@@ -34,6 +37,8 @@ export default function Piano({
   }, [activeMidi, pressed])
   const whitePct = 100 / whiteKeys.length
   const blackPct = whitePct * BLACK_KEY_WIDTH_RATIO
+  const splitIndex = splitOn ? whiteKeys.indexOf(splitMidi) : -1
+  const splitLeft = splitIndex >= 0 ? splitIndex * whitePct : null
 
   const label = (midi) => ({
     solfa: solfaForMidi(midi, tonicMidi),
@@ -87,18 +92,28 @@ export default function Piano({
         <span className="piano-range">
           {midiName(start)}-{midiName(end)}
         </span>
-        {onToggleKeyboard && (
-          <button
-            type="button"
-            className={`piano-kbd-toggle ${keyboardPlay ? 'on' : ''}`}
-            onClick={onToggleKeyboard}
-            aria-pressed={keyboardPlay}
-            title={keyboardPlay ? 'Typing plays the piano (click to turn off)' : 'Type to play with your laptop keyboard'}
+        <div className="piano-nameplate-actions">
+          <span
+            className={`piano-pedal${pedalActive ? ' on' : ''}`}
+            role="status"
+            aria-label={pedalActive ? 'Sustain pedal down' : 'Sustain pedal up'}
+            title="Hold Shift to sustain"
           >
-            <Icon name="keyboard" />
-            <span>Type to play</span>
-          </button>
-        )}
+            Pedal
+          </span>
+          {onToggleKeyboard && (
+            <button
+              type="button"
+              className={`piano-kbd-toggle ${keyboardPlay ? 'on' : ''}`}
+              onClick={onToggleKeyboard}
+              aria-pressed={keyboardPlay}
+              title={keyboardPlay ? 'Typing plays the piano (click to turn off)' : 'Type to play with your laptop keyboard'}
+            >
+              <Icon name="keyboard" />
+              <span>Type to play</span>
+            </button>
+          )}
+        </div>
       </div>
       <div className="piano-scroll">
         <div
@@ -152,6 +167,13 @@ export default function Piano({
               </button>
             )
           })}
+          {splitLeft != null && (
+            <span
+              className="piano-split"
+              style={{ left: `${splitLeft}%` }}
+              aria-hidden="true"
+            />
+          )}
         </div>
       </div>
     </div>

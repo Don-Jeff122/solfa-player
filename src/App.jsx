@@ -7,6 +7,7 @@ import NowPlayingBar from './components/NowPlayingBar.jsx'
 import LibraryNowPlaying from './components/LibraryNowPlaying.jsx'
 import OmrConverter from './components/OmrConverter.jsx'
 import Overlay from './components/Overlay.jsx'
+import PerformancePanel from './components/PerformancePanel.jsx'
 import Piano from './components/Piano.jsx'
 import PlayerSettings from './components/PlayerSettings.jsx'
 import SaveSheet from './components/SaveSheet.jsx'
@@ -61,7 +62,21 @@ import {
 } from './lib/pwaUpdate.js'
 import { buildTypingMap, clampTypingOffset, maxTypingOffset, typingHints } from './lib/computerKeyboard.js'
 import { keyLayoutFor } from './lib/range.js'
-import { loadKeyboardPlay, saveKeyboardPlay } from './lib/keyboardPrefs.js'
+import {
+  loadKeyboardPlay,
+  loadPerformance,
+  saveKeyboardPlay,
+  savePerformance,
+} from './lib/keyboardPrefs.js'
+import {
+  nearestSplitOption,
+  normalizePerformance,
+  splitOptionsFor,
+  voicePlanFor,
+} from './lib/performance.js'
+
+const MAX_PEDAL_NOTES = 24
+const PEDAL_CODES = new Set(['ShiftLeft', 'ShiftRight'])
 
 const nextFrame =
   typeof requestAnimationFrame === 'function'
@@ -187,6 +202,8 @@ export default function App() {
   const [countInRemaining, setCountInRemaining] = useState(0)
   const [loopRange, setLoopRange] = useState(null)
   const [keyboardPlay, setKeyboardPlay] = useState(() => loadKeyboardPlay())
+  const [keyboardPerformance, setKeyboardPerformance] = useState(() => loadPerformance())
+  const [pedalActive, setPedalActive] = useState(false)
   const [typingOffset, setTypingOffset] = useState(0)
   const [typedMidi, setTypedMidi] = useState(() => new Set())
   const [pendingReplace, setPendingReplace] = useState(null)
@@ -210,6 +227,10 @@ export default function App() {
   const typedKeysRef = useRef(new Map())
   const typingMapRef = useRef({})
   const keyboardPlayRef = useRef(keyboardPlay)
+  const performanceRef = useRef(keyboardPerformance)
+  const pedalActiveRef = useRef(false)
+  const pedalKeysRef = useRef(new Set())
+  const pedalNotesRef = useRef(new Set())
   const wavUrlRef = useRef(null)
   const activeMidiRef = useRef(new Set())
   const noteIndexesRef = useRef([])
@@ -454,6 +475,10 @@ export default function App() {
   }, [sequences])
 
   const keyboardLayout = useMemo(() => keyLayoutFor(pianoMidiNotes), [pianoMidiNotes])
+  const splitOptions = useMemo(
+    () => splitOptionsFor(keyboardLayout.start, keyboardLayout.end),
+    [keyboardLayout.start, keyboardLayout.end]
+  )
   const typingMap = useMemo(
     () => (keyboardPlay ? buildTypingMap(keyboardLayout.whiteKeys, typingOffset) : {}),
     [keyboardPlay, keyboardLayout.whiteKeys, typingOffset]
@@ -467,34 +492,131 @@ export default function App() {
   }, [activeMidi, typedMidi])
 
   keyboardPlayRef.current = keyboardPlay
+  performanceRef.current = keyboardPerformance
   typingMapRef.current = typingMap
+
+  const releasePedalNotes = useCallback(() => {
+    const notes = [...pedalNotesRef.current]
+    pedalNotesRef.current.clear()
+    for (const release of notes) {
+      try {
+        release()
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [])
+
+  const setPedal = useCallback(
+    (on) => {
+      const next = !!on
+      if (pedalActiveRef.current === next) return
+      pedalActiveRef.current = next
+      setPedalActive(next)
+      if (!next) releasePedalNotes()
+    },
+    [releasePedalNotes]
+  )
+
+  const releaseLiveNote = useCallback((note, { force = false } = {}) => {
+    if (!note?.release) return
+    if (!force && pedalActiveRef.current) {
+      pedalNotesRef.current.add(note.release)
+      while (pedalNotesRef.current.size > MAX_PEDAL_NOTES) {
+        const oldest = pedalNotesRef.current.values().next().value
+        pedalNotesRef.current.delete(oldest)
+        try {
+          oldest?.()
+        } catch {
+          /* ignore */
+        }
+      }
+      return
+    }
+    try {
+      note.release()
+    } catch {
+      /* ignore */
+    }
+  }, [])
+
+  const releaseTypedNotes = useCallback(() => {
+    for (const note of typedKeysRef.current.values()) {
+      try {
+        note.release?.()
+      } catch {
+        /* ignore */
+      }
+    }
+    typedKeysRef.current.clear()
+    setTypedMidi(new Set())
+  }, [])
+
+  const panicLiveNotes = useCallback(() => {
+    releaseTypedNotes()
+    for (const note of heldNotesRef.current.values()) {
+      try {
+        note.release?.()
+      } catch {
+        /* ignore */
+      }
+    }
+    heldNotesRef.current.clear()
+    pedalKeysRef.current.clear()
+    pedalActiveRef.current = false
+    setPedalActive(false)
+    releasePedalNotes()
+  }, [releaseTypedNotes, releasePedalNotes])
+
+  const startLiveNote = useCallback(
+    (midi) => {
+      const ctx = synth._ensureCtx?.() || synth.ctx
+      if (ctx?.state === 'suspended' && ctx.resume) ctx.resume()
+      const voices = voicePlanFor(midi, performanceRef.current, sound)
+      return synth.startHeldTap(midi, { tempo, voices, sustain: ring })
+    },
+    [synth, sound, tempo, ring]
+  )
+
+  const updateKeyboardPerformance = useCallback((patch) => {
+    setKeyboardPerformance((prev) => normalizePerformance({ ...prev, ...patch }))
+  }, [])
 
   useEffect(() => {
     setTypingOffset((prev) => clampTypingOffset(prev, keyboardLayout.whiteKeys.length))
   }, [keyboardLayout.whiteKeys.length, keyboardLayout.start, keyboardLayout.end])
 
   useEffect(() => {
-    if (!keyboardPlay) {
-      for (const note of typedKeysRef.current.values()) {
-        try { note.release?.() } catch { /* ignore */ }
-      }
-      typedKeysRef.current.clear()
-      setTypedMidi(new Set())
-    }
-  }, [keyboardPlay])
+    setKeyboardPerformance((prev) => {
+      const splitMidi = nearestSplitOption(prev.splitMidi, splitOptions)
+      return splitMidi === prev.splitMidi ? prev : { ...prev, splitMidi }
+    })
+  }, [splitOptions])
+
+  useEffect(() => {
+    if (!keyboardPlay) panicLiveNotes()
+  }, [keyboardPlay, panicLiveNotes])
 
   useEffect(() => {
     if (!(showScanner || showOmr || libraryOpen || helpOpen || pendingReplace || updateReady)) return
-    for (const note of typedKeysRef.current.values()) {
-      try { note.release?.() } catch { /* ignore */ }
+    if (
+      !typedKeysRef.current.size &&
+      !heldNotesRef.current.size &&
+      !pedalNotesRef.current.size &&
+      !pedalKeysRef.current.size
+    ) {
+      return
     }
-    typedKeysRef.current.clear()
-    setTypedMidi(new Set())
-  }, [showScanner, showOmr, libraryOpen, helpOpen, pendingReplace, updateReady])
+    panicLiveNotes()
+  }, [showScanner, showOmr, libraryOpen, helpOpen, pendingReplace, updateReady, panicLiveNotes])
 
   useEffect(() => {
     saveKeyboardPlay(keyboardPlay)
   }, [keyboardPlay])
+
+  useEffect(() => {
+    savePerformance(keyboardPerformance)
+  }, [keyboardPerformance])
 
   const totalBeats = useMemo(
     () => (sequences ? Math.max(...sequences.map(sequenceBeats)) : 0),
@@ -1463,26 +1585,14 @@ export default function App() {
   }
 
   const toggleKeyboardPlay = useCallback(() => {
-    setKeyboardPlay((prev) => {
-      const next = !prev
-      if (!next) {
-        for (const note of typedKeysRef.current.values()) {
-          try { note.release?.() } catch { /* ignore */ }
-        }
-        typedKeysRef.current.clear()
-        setTypedMidi(new Set())
-      }
-      return next
-    })
+    setKeyboardPlay((prev) => !prev)
   }, [])
 
   const handleNoteDown = (midi, pointerId) => {
     try {
-      const ctx = synth._ensureCtx?.() || synth.ctx
-      if (ctx?.state === 'suspended' && ctx.resume) ctx.resume()
       const prev = heldNotesRef.current.get(pointerId)
-      if (prev?.release) prev.release()
-      const handle = synth.startHeldTap(midi, { tempo, voice: sound, sustain: ring })
+      if (prev?.release) releaseLiveNote(prev, { force: true })
+      const handle = startLiveNote(midi)
       heldNotesRef.current.set(pointerId, { midi, release: handle.release })
     } catch (err) {
       setAudioError(err && err.message ? err.message : String(err))
@@ -1494,7 +1604,7 @@ export default function App() {
     if (!note) return
     heldNotesRef.current.delete(pointerId)
     try {
-      note.release()
+      releaseLiveNote(note)
     } catch (err) {
       setAudioError(err && err.message ? err.message : String(err))
     }
@@ -1803,22 +1913,19 @@ export default function App() {
   }
 
   useEffect(() => {
-    const releaseAllTyped = () => {
-      const held = typedKeysRef.current
-      if (!held.size) return
-      for (const note of held.values()) {
-        try { note.release?.() } catch { /* ignore */ }
-      }
-      held.clear()
-      setTypedMidi(new Set())
-    }
-
     const onKeyDown = (event) => {
       const target = event.target
       const typingTarget = !!(target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)))
       if (typingTarget) return
       if (showScanner || showOmr || libraryOpen || helpOpen || pendingReplace || updateReady) return
       if (event.metaKey || event.ctrlKey || event.altKey) return
+
+      if (PEDAL_CODES.has(event.code)) {
+        if (event.repeat) return
+        pedalKeysRef.current.add(event.code)
+        setPedal(true)
+        return
+      }
 
       if (keyboardPlayRef.current) {
         if (event.code === 'BracketLeft' || event.code === 'BracketRight') {
@@ -1838,9 +1945,7 @@ export default function App() {
           }
           event.preventDefault()
           try {
-            const ctx = synth._ensureCtx?.() || synth.ctx
-            if (ctx?.state === 'suspended' && ctx.resume) ctx.resume()
-            const handle = synth.startHeldTap(midi, { tempo, voice: sound, sustain: ring })
+            const handle = startLiveNote(midi)
             typedKeysRef.current.set(event.code, { midi, release: handle.release })
             setTypedMidi(new Set(Array.from(typedKeysRef.current.values(), (n) => n.midi)))
           } catch (err) {
@@ -1877,15 +1982,20 @@ export default function App() {
     }
 
     const onKeyUp = (event) => {
+      if (PEDAL_CODES.has(event.code)) {
+        pedalKeysRef.current.delete(event.code)
+        if (!pedalKeysRef.current.size) setPedal(false)
+        return
+      }
       const note = typedKeysRef.current.get(event.code)
       if (!note) return
       typedKeysRef.current.delete(event.code)
       setTypedMidi(new Set(Array.from(typedKeysRef.current.values(), (n) => n.midi)))
-      try { note.release?.() } catch { /* ignore */ }
+      releaseLiveNote(note)
     }
 
-    const onBlur = () => releaseAllTyped()
-    const onVisibility = () => { if (document.hidden) releaseAllTyped() }
+    const onBlur = () => panicLiveNotes()
+    const onVisibility = () => { if (document.hidden) panicLiveNotes() }
 
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
@@ -1896,9 +2006,21 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onBlur)
       document.removeEventListener('visibilitychange', onVisibility)
-      releaseAllTyped()
+      panicLiveNotes()
     }
-  }, [showScanner, showOmr, libraryOpen, helpOpen, pendingReplace, updateReady, keyboardLayout.whiteKeys.length, tempo, sound, ring, synth])
+  }, [
+    showScanner,
+    showOmr,
+    libraryOpen,
+    helpOpen,
+    pendingReplace,
+    updateReady,
+    keyboardLayout.whiteKeys.length,
+    startLiveNote,
+    releaseLiveNote,
+    setPedal,
+    panicLiveNotes,
+  ])
 
   const partLabel = allSelected
     ? 'All parts'
@@ -2123,6 +2245,14 @@ export default function App() {
                 keyboardPlay={keyboardPlay}
                 keyboardHints={typingHintMap}
                 onToggleKeyboard={toggleKeyboardPlay}
+                pedalActive={pedalActive}
+                splitOn={keyboardPerformance.splitOn}
+                splitMidi={keyboardPerformance.splitMidi}
+              />
+              <PerformancePanel
+                performance={keyboardPerformance}
+                onChange={updateKeyboardPerformance}
+                splitOptions={splitOptions}
               />
           </div>
 

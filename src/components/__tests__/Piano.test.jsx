@@ -31,4 +31,25 @@ describe('Piano keyboard hints', () => {
     expect(html).toContain('aria-pressed="false"')
     expect(html).not.toContain('>Z<')
   })
+
+  it('lights the pedal lamp while Shift is held', () => {
+    const down = renderPiano({ pedalActive: true })
+    expect(down).toContain('piano-pedal on')
+    expect(down).toContain('Sustain pedal down')
+
+    const up = renderPiano()
+    expect(up).toContain('Sustain pedal up')
+    expect(up).not.toContain('piano-pedal on')
+  })
+
+  it('draws a split marker at a visible C key', () => {
+    const html = renderPiano({ splitOn: true, splitMidi: 60 })
+    expect(html).toContain('piano-split')
+    expect(html).toContain('left:50%')
+  })
+
+  it('does not draw a split marker outside the visible range', () => {
+    const html = renderPiano({ splitOn: true, splitMidi: 96 })
+    expect(html).not.toContain('piano-split')
+  })
 })

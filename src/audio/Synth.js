@@ -970,15 +970,63 @@ export class Synth {
     this._scheduleNote(ctx, bus, midi, ctx.currentTime + 0.02, hold, 0.95, voice, sustain)
   }
 
-  startHeldTap(midi, { tempo = 90, voice, sustain = 0, maxHold = 10 } = {}) {
+  startHeldTap(midi, { tempo = 90, voice, voices, sustain = 0, maxHold = 10 } = {}) {
     const ctx = this._ensureCtx()
     const bus = this._output(ctx)
     const t0 = (ctx.currentTime ?? 0) + 0.02
     const minHold = Math.max(0.15, Math.min(0.25, 15 / Math.max(tempo, 1)))
-    const control = { release: null, stopAt: 0 }
-    this._scheduleNote(ctx, bus, midi, t0, maxHold, 0.95, voice, sustain, undefined, false, control)
+    const layers = (Array.isArray(voices) && voices.length ? voices : [{ voice, gain: 1 }])
+      .map((layer) => {
+        const gain = Number(layer?.gain)
+        return {
+          voice: layer?.voice ?? voice,
+          gain: Number.isFinite(gain) ? Math.min(Math.max(gain, 0), 1) : 1,
+        }
+      })
+      .filter((layer) => layer.gain > 0.01)
+    if (!layers.length) layers.push({ voice, gain: 1 })
+
+    const controls = []
+    for (const layer of layers) {
+      const control = { release: null, stopAt: 0 }
+      try {
+        this._scheduleNote(
+          ctx,
+          bus,
+          midi,
+          t0,
+          maxHold,
+          0.95 * layer.gain,
+          layer.voice,
+          sustain,
+          undefined,
+          false,
+          control
+        )
+      } catch (err) {
+        for (const started of controls) {
+          try {
+            started.release?.()
+          } catch {
+            /* best-effort */
+          }
+        }
+        throw err
+      }
+      controls.push(control)
+    }
+
     let done = false
     let auto = null
+    const releaseAll = (at) => {
+      for (const control of controls) {
+        try {
+          control.release?.(at)
+        } catch {
+          /* best-effort */
+        }
+      }
+    }
     const release = () => {
       if (done) return
       done = true
@@ -989,11 +1037,11 @@ export class Synth {
         const waitMs = Math.max(0, (earliest - now) * 1000)
         auto = setTimeout(() => {
           auto = null
-          if (control.release) control.release(earliest)
+          releaseAll(earliest)
         }, waitMs)
         return
       }
-      if (control.release) control.release(now)
+      releaseAll(now)
     }
     auto = setTimeout(release, Math.max(0, (t0 + maxHold - (ctx.currentTime ?? 0)) * 1000))
     return { release }
