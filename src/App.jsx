@@ -52,7 +52,6 @@ import {
   normalizePracticeSettings,
   practiceSettingsFromState,
 } from './lib/practiceSettings.js'
-import ShareSheetButton from './components/ShareSheet.jsx'
 import { buildTimeline, timelineAt } from './lib/timeline.js'
 import useLibraryPlayer from './hooks/useLibraryPlayer.js'
 import {
@@ -2174,7 +2173,6 @@ export default function App() {
               setSavedMsg(null)
             }}
           />
-          <ShareSheetButton text={text} name={sheetName || sheetHint} settings={currentSettings} />
         </section>
 
         <section className="card player-card">
