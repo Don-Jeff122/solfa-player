@@ -6,7 +6,6 @@ import Icon from './Icon.jsx'
 export default function Piano({
   activeMidi,
   tonicMidi = 60,
-  onPlayNote,
   onNoteDown,
   onNoteUp,
   midiNotes = [],
@@ -21,12 +20,10 @@ export default function Piano({
   const [pressed, setPressed] = useState(() => new Set())
   const downRef = useRef(onNoteDown)
   const upRef = useRef(onNoteUp)
-  const tapRef = useRef(onPlayNote)
   useEffect(() => {
     downRef.current = onNoteDown
     upRef.current = onNoteUp
-    tapRef.current = onPlayNote
-  }, [onNoteDown, onNoteUp, onPlayNote])
+  }, [onNoteDown, onNoteUp])
 
   const { whiteKeys, blackKeys, start, end } = useMemo(() => keyLayoutFor(midiNotes), [midiNotes])
 
@@ -76,8 +73,7 @@ export default function Piano({
     if (pressedRef.current.has(pointerId)) releasePointer(pointerId)
     pressedRef.current.set(pointerId, midi)
     setPressed(new Set(pressedRef.current.values()))
-    if (downRef.current) downRef.current(midi, pointerId)
-    else if (tapRef.current) tapRef.current(midi)
+    downRef.current?.(midi, pointerId)
   }
 
   const releaseKey = (event) => {
